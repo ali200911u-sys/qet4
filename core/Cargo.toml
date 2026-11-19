@@ -1,0 +1,46 @@
+[package]
+name = "qet4"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Custom"
+
+[lib]
+name = "qet4"
+path = "src/lib.rs"
+crate-type = ["staticlib"]
+
+[features]
+# تفعّل: COM1 mirror + SWITCH_COUNT + syscalls 98/99 (اختبار فقط، لا يُدرج في الإنتاج)
+abi-test-input = []
+
+# ── الحزم النقية الـ 14 (المنجزة والمثبتة رياضياً) ──────────────────────
+[dependencies]
+qet4_abi     = { path = "../abi" }
+qet4_pmm     = { path = "../pmm" }
+qet4_heap    = { path = "../heap" }
+qet4_vmm     = { path = "../vmm" }
+qet4_sched   = { path = "../sched" }
+qet4_cap     = { path = "../cap" }
+qet4_ipc     = { path = "../ipc" }
+qet4_elf     = { path = "../elf" }
+qet4_syscall = { path = "../syscall" }
+qet4_irq     = { path = "../irq" }
+qet4_sync    = { path = "../sync" }
+qet4_arch    = { path = "../arch" }
+qet4_console = { path = "../console" }
+
+# ── مكتبات عتاد لـ x86_64 (مطلوبة من arch/ و idt/) ─────────────────────
+lazy_static = { path = "../libs/lazy_static", version = "1.5.0", features = ["spin_no_std"] }
+spin        = { path = "../libs/spin",        version = "0.9" }
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+x86_64 = { path = "../libs/x86_64", version = "0.15.5" }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = 3
+lto = true
+

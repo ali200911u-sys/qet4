@@ -1,0 +1,38 @@
+[package]
+name    = "qet4-bootloader"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Custom"
+
+[[bin]]
+name = "qet4-bootloader"
+path = "src/main.rs"
+
+# ─── بلا dependencies خارجية ────────────────────────────────────────────────
+# نكتب UEFI FFI خاماً — اتساقاً مع فلسفة المشروع (libs/ محلية)
+[dependencies]
+qet4_abi        = { path = "../abi" }
+bootloader-core = { path = "core" }
+
+# ─── Kani — الإثبات الرسمي (dev only) ────────────────────────────────────────
+# تشغيل: cargo kani --harness <اسم_الإثبات>
+# الملفات: proofs/verify_elf.rs, verify_mmap.rs, verify_gop.rs
+[dev-dependencies]
+# kani = "0.x"   ← فعّل هذا عند تثبيت Kani: cargo install --locked kani-verifier
+
+[profile.dev]
+panic     = "abort"
+opt-level = 2
+
+[profile.release]
+panic     = "abort"
+opt-level = 3
+lto       = true
+strip     = "symbols"
+
+# ─── Kani Profile ─────────────────────────────────────────────────────────────
+# يُستخدم تلقائياً عند تشغيل cargo kani
+[profile.kani]
+inherits  = "dev"
+opt-level = 0
+debug     = true

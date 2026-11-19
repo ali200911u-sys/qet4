@@ -1,0 +1,39 @@
+<!-- نافذة البحث الشامل التفاعلية (Global Search Command Palette Ctrl+K) -->
+<div id="global-search-modal" class="search-modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="search-modal-title">
+    <div class="search-modal-container">
+        <div class="search-modal-header">
+            <span class="search-input-icon">🔍</span>
+            <input type="text" id="global-search-input" class="search-input-field" placeholder="ابحث في حزم النواة ومحطات التطوير والبرهان الرياضي... (Esc للإغلاق)" aria-label="ابحث في محتوى التوثيق والمحطات" autocomplete="off" spellcheck="false">
+            <button id="btn-search-clear" class="btn-search-clear" aria-label="مسح البحث" style="display: none;">✕</button>
+            <button id="btn-search-close" class="btn-search-close" aria-label="إغلاق البحث">✕</button>
+        </div>
+
+        <div class="search-modal-body">
+            <div id="search-modal-results" class="search-results-container">
+                <!-- النتائج تُحقن ديناميكياً هنا -->
+                <div class="search-default-hints">
+                    <span class="hints-title">💡 اقتراحات سريعة للبحث:</span>
+                    <div class="hints-tags">
+                        <button class="hint-tag" data-query="bootloader">🚀 bootloader</button>
+                        <button class="hint-tag" data-query="pmm">🧠 pmm (الذاكرة الفيزيائية)</button>
+                        <button class="hint-tag" data-query="vmm">🕶️ vmm (الذاكرة الافتراضية)</button>
+                        <button class="hint-tag" data-query="kani">📐 kani (البرهان الرياضي)</button>
+                        <button class="hint-tag" data-query="sched">⏱️ sched (المجدول)</button>
+                        <button class="hint-tag" data-query="syscall">🚪 syscall (نداءات النظام)</button>
+                        <button class="hint-tag" data-query="cap">🛡️ cap (القدرات)</button>
+                        <button class="hint-tag" data-query="ipc">📬 ipc (التراسل)</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="search-modal-footer">
+            <div class="search-shortcuts">
+                <span><kbd class="search-kbd">↑</kbd> <kbd class="search-kbd">↓</kbd> للتنقل</span>
+                <span><kbd class="search-kbd">Enter</kbd> للاختيار</span>
+                <span><kbd class="search-kbd">Esc</kbd> للإغلاق</span>
+            </div>
+            <div class="search-stats-hint" id="search-stats-hint"></div>
+        </div>
+    </div>
+</div>

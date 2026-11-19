@@ -1,0 +1,37 @@
+name: Website CI & Verification
+
+on:
+  push:
+    paths:
+      - 'website/**'
+  pull_request:
+    paths:
+      - 'website/**'
+  workflow_dispatch:
+
+jobs:
+  build-and-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run Unit Tests
+        run: |
+          cd website
+          python3 -m unittest test_build.py
+
+      - name: Build Website
+        run: |
+          cd website
+          python3 bundle.py
+
+      - name: Validate Links, Titles & Accessibility
+        run: |
+          cd website
+          python3 -c "import build; build.validate_build()"

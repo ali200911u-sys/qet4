@@ -1,0 +1,63 @@
+<div class="page-layout doc-page-layout">
+    <!-- شريط علوي للتنقل الموحد -->
+    <!-- @include partials/header.html -->
+
+    <!-- حاوية المحطة الفردية -->
+    <div class="doc-single-container">
+        <!-- مسار التنقل (Breadcrumb) -->
+        <nav class="doc-breadcrumb" aria-label="Breadcrumb">
+            <a href="/" class="bc-link">الرئيسية</a>
+            <span class="bc-sep">/</span>
+            <a href="/milestones.html" class="bc-link">سجل المحطات</a>
+            <span class="bc-sep">/</span>
+            <span class="bc-current">{{ ms_id }}</span>
+        </nav>
+
+        <!-- المحتوى الرئيسي للمحطة -->
+        <main id="main-content" class="doc-single-content">
+            <article class="docs-article" id="{{ ms_id }}">
+                <div class="article-badge">
+                    <span class="m-badge">{{ ms_id }}</span>
+                    <span class="m-tag m-tag-{{ ms_tag }}">{{ ms_tag_label }}</span>
+                </div>
+                <h1 class="docs-title">{{ ms_title }}</h1>
+                
+                <div class="milestones-meta-strip" style="margin-top: 1rem; margin-bottom: 1.5rem;">
+                    <div class="meta-item">
+                        <span class="meta-icon">📅</span>
+                        <span>تاريخ التوثيق: <strong>{{ ms_date }}</strong></span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-icon">⏱️</span>
+                        <span>التوقيت: <strong>{{ ms_time }} ({{ ms_timezone }})</strong></span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-icon">✅</span>
+                        <span>الحالة: <strong>مكتمل وموثق رسمياً</strong></span>
+                    </div>
+                </div>
+
+                <p class="article-lead">{{ ms_summary }}</p>
+
+                <div style="margin: 1rem 0 1.5rem 0;">
+                    <a href="https://github.com/ameen-qtoom/qet4/blob/main/website/content/milestones/{{ ms_file }}" target="_blank" rel="noopener noreferrer" class="btn-action-pill">
+                        <span>📄 ملف Markdown الخام (.md)</span>
+                    </a>
+                </div>
+
+                <hr class="rich-divider">
+
+                {{ ms_body_html }}
+            </article>
+        </main>
+
+        <!-- تذييل التنقل بين المحطات -->
+        <div class="doc-component-nav">
+            {{ ms_prev_btn }}
+            <a href="/milestones.html" class="doc-nav-hub-btn">
+                <span>🏆 سجل كافة المحطات (29)</span>
+            </a>
+            {{ ms_next_btn }}
+        </div>
+    </div>
+</div>

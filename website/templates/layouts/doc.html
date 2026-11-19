@@ -1,0 +1,69 @@
+<div class="page-layout doc-page-layout">
+    <!-- شريط تقدم القراءة في أعلى الصفحة -->
+    <div id="reading-progress-bar" class="reading-progress-bar" aria-hidden="true"></div>
+
+    <!-- شريط علوي موحد للتنقل -->
+    <!-- @include partials/header.html -->
+
+    <!-- حاوية المقال المعماري الفردي -->
+    <div class="doc-single-container">
+        <!-- مسار التنقل (Breadcrumb) -->
+        <nav class="doc-breadcrumb" aria-label="Breadcrumb">
+            <a href="/" class="bc-link">الرئيسية</a>
+            <span class="bc-sep">/</span>
+            <a href="/docs.html" class="bc-link">التوثيق المعماري</a>
+            <span class="bc-sep">/</span>
+            <span class="bc-current">{{ doc_crate }}</span>
+        </nav>
+
+        <!-- الهيكل المزدوج: المقال المعماري + جدول المحتويات الجانبي (TOC) -->
+        <div class="doc-main-grid">
+            <main id="main-content" class="doc-single-content">
+                <article class="docs-article" id="{{ doc_id }}">
+                    <div class="article-badge-row">
+                        <div class="article-badge">{{ doc_icon }} المكون {{ doc_num }}: {{ doc_subtitle }}</div>
+                        <span class="reading-time-badge">⏱️ وقت القراءة: {{ doc_reading_time }}</span>
+                    </div>
+
+                    <h1 class="docs-title">{{ doc_title }}</h1>
+                    <p class="article-lead">{{ doc_lead }}</p>
+
+                    <div class="article-meta-tags">
+                        {{ doc_tags_html }}
+                    </div>
+
+                    {{ doc_specs_html }}
+
+                    <hr class="rich-divider">
+
+                    {{ doc_body_html }}
+                </article>
+
+                <!-- تذييل التنقل بين المكونات (السابق / الفهرس / التالي) -->
+                <div class="doc-component-nav">
+                    {{ doc_prev_btn }}
+                    <a href="/docs.html" class="doc-nav-hub-btn">
+                        <span>📚 فهرس كافة المكونات (12)</span>
+                    </a>
+                    {{ doc_next_btn }}
+                </div>
+            </main>
+
+            <!-- جدول المحتويات الداخلي الثابت (Table of Contents / On this page) -->
+            <aside class="doc-toc-sidebar" aria-label="فهرس محتويات هذا الفصل">
+                <div class="doc-toc-wrapper">
+                    <h3 class="doc-toc-title">📑 في هذا الفصل</h3>
+                    {{ doc_toc_html }}
+                    <div class="doc-toc-actions">
+                        <button id="btn-print-doc" class="btn-toc-action" onclick="window.print()" title="طباعة أو تصدير كـ PDF">
+                            <span>🖨️ طباعة الفصل (PDF)</span>
+                        </button>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- زر العودة السلس لأعلى المقال -->
+    <button id="btn-back-to-top" class="btn-back-to-top" aria-label="العودة لأعلى الصفحة" title="العودة للأعلى">↑</button>
+</div>

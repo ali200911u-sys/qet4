@@ -1,0 +1,28 @@
+{
+  "name": "Qet4 Microkernel",
+  "short_name": "Qet4",
+  "description": "نواة صغرى صامدة نقية، مبنية بلغة Rust ومثبتة رياضياً بنموذج عزل أمني قائم على القدرات.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#0284c7",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/qet4-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

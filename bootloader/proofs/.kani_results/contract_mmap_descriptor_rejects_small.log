@@ -1,0 +1,262 @@
+Kani Rust Verifier 0.60.0 (cargo plugin)
+warning: target feature `x87` must be enabled to ensure that the ABI of the current target can be implemented correctly
+  |
+  = note: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+  = note: for more information, see issue #116344 <https://github.com/rust-lang/rust/issues/116344>
+
+warning: target feature `sse2` must be enabled to ensure that the ABI of the current target can be implemented correctly
+  |
+  = note: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+  = note: for more information, see issue #116344 <https://github.com/rust-lang/rust/issues/116344>
+
+warning: target feature `x87` must be enabled to ensure that the ABI of the current target can be implemented correctly
+  |
+  = note: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+  = note: for more information, see issue #116344 <https://github.com/rust-lang/rust/issues/116344>
+
+warning: target feature `sse2` must be enabled to ensure that the ABI of the current target can be implemented correctly
+  |
+  = note: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+  = note: for more information, see issue #116344 <https://github.com/rust-lang/rust/issues/116344>
+
+warning: variant `S_GOP` should have an upper camel case name
+  --> src/verify_fsm.rs:15:5
+   |
+15 |     S_GOP,    // GOP جاهز
+   |     ^^^^^ help: convert the identifier to upper camel case: `SGop`
+   |
+   = note: `#[warn(non_camel_case_types)]` on by default
+
+warning: variant `S_RSDP` should have an upper camel case name
+  --> src/verify_fsm.rs:16:5
+   |
+16 |     S_RSDP,   // RSDP موجود (أو مُتجاهَل)
+   |     ^^^^^^ help: convert the identifier to upper camel case: `SRsdp`
+
+warning: variant `S_ELF` should have an upper camel case name
+  --> src/verify_fsm.rs:17:5
+   |
+17 |     S_ELF,    // kernel ELF مُحمَّل
+   |     ^^^^^ help: convert the identifier to upper camel case: `SElf`
+
+warning: variant `S_MMAP` should have an upper camel case name
+  --> src/verify_fsm.rs:18:5
+   |
+18 |     S_MMAP,   // Memory Map مُجمَّع
+   |     ^^^^^^ help: convert the identifier to upper camel case: `SMmap`
+
+warning: variant `S_EXIT` should have an upper camel case name
+  --> src/verify_fsm.rs:19:5
+   |
+19 |     S_EXIT,   // ExitBootServices ← نقطة اللاعودة
+   |     ^^^^^^ help: convert the identifier to upper camel case: `SExit`
+
+warning: variant `S_CLI` should have an upper camel case name
+  --> src/verify_fsm.rs:20:5
+   |
+20 |     S_CLI,    // المقاطعات معطّلة
+   |     ^^^^^ help: convert the identifier to upper camel case: `SCli`
+
+warning: variant `S_BOOT` should have an upper camel case name
+  --> src/verify_fsm.rs:21:5
+   |
+21 |     S_BOOT,   // BootInfo مكتملة
+   |     ^^^^^^ help: convert the identifier to upper camel case: `SBoot`
+
+warning: variant `S_FINAL` should have an upper camel case name
+  --> src/verify_fsm.rs:22:5
+   |
+22 |     S_FINAL,  // القفز للنواة
+   |     ^^^^^^^ help: convert the identifier to upper camel case: `SFinal`
+
+warning: variant `S_ERR` should have an upper camel case name
+  --> src/verify_fsm.rs:23:5
+   |
+23 |     S_ERR,    // خطأ فادح → halt
+   |     ^^^^^ help: convert the identifier to upper camel case: `SErr`
+
+warning: crate-level attribute should be in the root module
+  --> src/../../core/src/lib.rs:18:24
+   |
+18 | #![cfg_attr(not(test), no_std)]
+   |                        ^^^^^^
+   |
+   = note: `#[warn(unused_attributes)]` on by default
+
+warning: unused variable: `no_overlap`
+  --> src/verify_handover.rs:75:9
+   |
+75 |     let no_overlap =
+   |         ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_no_overlap`
+   |
+   = note: `#[warn(unused_variables)]` on by default
+
+warning: constant `MMAP_BUFFER_SIZE` is never used
+  --> src/../../core/src/lib.rs:30:11
+   |
+30 | pub const MMAP_BUFFER_SIZE: u64 = 0x1_0000;
+   |           ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` on by default
+
+warning: constant `MAX_MEMORY_REGIONS` is never used
+  --> src/../../core/src/lib.rs:36:11
+   |
+36 | pub const MAX_MEMORY_REGIONS: usize = 256;
+   |           ^^^^^^^^^^^^^^^^^^
+
+warning: function `calc_region_bytes` is never used
+   --> src/../../core/src/lib.rs:323:8
+    |
+323 | pub fn calc_region_bytes(number_of_pages: u64) -> Result<u64, &'static str> {
+    |        ^^^^^^^^^^^^^^^^^
+
+warning: struct `Elf64Phdr` is never constructed
+  --> src/verify_elf.rs:31:8
+   |
+31 | struct Elf64Phdr {
+   |        ^^^^^^^^^
+
+warning: constant `PT_LOAD` is never used
+  --> src/verify_elf.rs:42:7
+   |
+42 | const PT_LOAD: u32 = 1;
+   |       ^^^^^^^
+
+warning: function `classify_efi_memory` is never used
+  --> src/verify_refinement.rs:55:4
+   |
+55 | fn classify_efi_memory(efi_type: u32) -> &'static str {
+   |    ^^^^^^^^^^^^^^^^^^^
+
+warning: Found the following unsupported constructs:
+             - caller_location (1)
+             - foreign function (1)
+         
+         Verification will fail if one or more of these constructs is reachable.
+         See https://model-checking.github.io/kani/rust-feature-support.html for more details.
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.24s
+Checking harness verify_contracts::contract_mmap_descriptor_rejects_small...
+CBMC 6.4.1 (cbmc-6.4.1)
+CBMC version 6.4.1 (cbmc-6.4.1) 64-bit x86_64 linux
+Reading GOTO program from file /home/ameen/qtoom/qet4/bootloader/proofs/target/kani/x86_64-unknown-linux-gnu/debug/deps/proofs-a028d8779dd7633c__RNvNtCs9LPNWmRd6gc_6proofs16verify_contracts38contract_mmap_descriptor_rejects_small.out
+Generating GOTO Program
+Adding CPROVER library (x86_64)
+Removal of function pointers and virtual functions
+Generic Property Instrumentation
+Running with 16 object bits, 48 offset bits (user-specified)
+Starting Bounded Model Checking
+Runtime Symex: 0.049141s
+size of program expression: 713 steps
+slicing removed 423 assignments
+Generated 14 VCC(s), 7 remaining after simplification
+Runtime Postprocess Equation: 0.000647402s
+Passing problem to propositional reduction
+converting SSA
+Runtime Convert SSA: 0.00549052s
+Running propositional reduction
+Post-processing
+Runtime Post-process: 4.364e-05s
+Solving with CaDiCaL 2.0.0
+1063 variables, 1373 clauses
+SAT checker: instance is SATISFIABLE
+Runtime Solver: 0.000508442s
+Runtime decision procedure: 0.00655837s
+Running propositional reduction
+Solving with CaDiCaL 2.0.0
+1064 variables, 1374 clauses
+SAT checker: instance is UNSATISFIABLE
+Runtime Solver: 0.000144898s
+Runtime decision procedure: 0.000497352s
+
+RESULTS:
+Check 1: core_lib::validate_mmap_descriptor.unreachable.1
+	 - Status: SUCCESS
+	 - Description: "unreachable code"
+	 - Location: src/../../core/src/lib.rs:307:15 in function core_lib::validate_mmap_descriptor
+
+Check 2: std::option::Option::<u64>::ok_or::<&str>.unreachable.1
+	 - Status: SUCCESS
+	 - Description: "unreachable code"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1253:15 in function std::option::Option::<u64>::ok_or::<&str>
+
+Check 3: core::num::<impl u64>::checked_add.arithmetic_overflow.1
+	 - Status: SUCCESS
+	 - Description: "attempt to compute `unchecked_add` which would overflow"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/num/uint_macros.rs:543:31 in function core::num::<impl u64>::checked_add
+
+Check 4: verify_contracts::contract_mmap_descriptor_rejects_small.assertion.1
+	 - Status: SUCCESS
+	 - Description: "assertion failed: validate_mmap_descriptor(size, 0, 65536).is_err()"
+	 - Location: src/verify_contracts.rs:229:5 in function verify_contracts::contract_mmap_descriptor_rejects_small
+
+Check 5: <std::result::Result<u64, &str> as std::ops::Try>::branch.unreachable.1
+	 - Status: SUCCESS
+	 - Description: "unreachable code"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/result.rs:2001:15 in function <std::result::Result<u64, &str> as std::ops::Try>::branch
+
+Check 6: std::result::Result::<(), &str>::is_ok.pointer_dereference.1
+	 - Status: SUCCESS
+	 - Description: "dereference failure: pointer NULL"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/result.rs:565:18 in function std::result::Result::<(), &str>::is_ok
+
+Check 7: std::result::Result::<(), &str>::is_ok.pointer_dereference.2
+	 - Status: SUCCESS
+	 - Description: "dereference failure: pointer invalid"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/result.rs:565:18 in function std::result::Result::<(), &str>::is_ok
+
+Check 8: std::result::Result::<(), &str>::is_ok.pointer_dereference.3
+	 - Status: SUCCESS
+	 - Description: "dereference failure: deallocated dynamic object"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/result.rs:565:18 in function std::result::Result::<(), &str>::is_ok
+
+Check 9: std::result::Result::<(), &str>::is_ok.pointer_dereference.4
+	 - Status: SUCCESS
+	 - Description: "dereference failure: dead object"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/result.rs:565:18 in function std::result::Result::<(), &str>::is_ok
+
+Check 10: std::result::Result::<(), &str>::is_ok.pointer_dereference.5
+	 - Status: SUCCESS
+	 - Description: "dereference failure: pointer outside object bounds"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/result.rs:565:18 in function std::result::Result::<(), &str>::is_ok
+
+Check 11: std::result::Result::<(), &str>::is_ok.pointer_dereference.6
+	 - Status: SUCCESS
+	 - Description: "dereference failure: invalid integer address"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/result.rs:565:18 in function std::result::Result::<(), &str>::is_ok
+
+Check 12: <std::result::Result<u64, &str> as std::ops::Try>::branch.pointer_dereference.1
+	 - Status: SUCCESS
+	 - Description: "dereference failure: dead object"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/result.rs:2001:15 in function <std::result::Result<u64, &str> as std::ops::Try>::branch
+
+Check 13: <std::result::Result<u64, &str> as std::ops::Try>::branch.pointer_dereference.2
+	 - Status: SUCCESS
+	 - Description: "dereference failure: dead object"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/result.rs:2002:22 in function <std::result::Result<u64, &str> as std::ops::Try>::branch
+
+Check 14: core_lib::validate_mmap_descriptor.pointer_dereference.1
+	 - Status: SUCCESS
+	 - Description: "dereference failure: dead object"
+	 - Location: src/../../core/src/lib.rs:307:15 in function core_lib::validate_mmap_descriptor
+
+Check 15: core_lib::validate_mmap_descriptor.pointer_dereference.2
+	 - Status: SUCCESS
+	 - Description: "dereference failure: dead object"
+	 - Location: src/../../core/src/lib.rs:315:5 in function core_lib::validate_mmap_descriptor
+
+Check 16: std::option::Option::<u64>::ok_or::<&str>.pointer_dereference.1
+	 - Status: SUCCESS
+	 - Description: "dereference failure: dead object"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1254:24 in function std::option::Option::<u64>::ok_or::<&str>
+
+
+SUMMARY:
+ ** 0 of 16 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.14354192s
+
+Manual Harness Summary:
+Complete - 1 successfully verified harnesses, 0 failures, 1 total.

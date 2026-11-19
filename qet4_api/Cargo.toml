@@ -1,0 +1,12 @@
+[package]
+name = "qet4_api"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Custom"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+# تفعّل syscalls الاختبارية في الـ API (SYS_ARG_ECHO=98, SYS_GET_SWITCH_COUNT=99)
+abi-selftest = []

@@ -1,0 +1,22 @@
+[package]
+name    = "qet4_console"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Custom"
+
+[lib]
+name = "qet4_console"
+path = "src/lib.rs"
+
+[dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[profile.dev]
+# لا نضع panic=abort في dev لأن test runner يحتاج unwinding
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+

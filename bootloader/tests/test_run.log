@@ -1,0 +1,23 @@
+
+=================================
+ Negative ELF Tests - v3
+=================================
+
+  [0] Control test (valid qet4.elf)
+  OK  control test
+      -> found: "ELF: loaded OK"
+
+  [1-4] Malformed ELF tests
+  OK  bad_paddr (paddr=64MB)
+      -> found: "beyond kernel area"
+  OK  bad_align (paddr=0x100001)
+      -> found: "not 4096-byte page aligned"
+  OK  truncated.elf (32 bytes)
+      -> found: "truncated"
+  OK  bad_magic.elf
+      -> found: "invalid ELF magic"
+
+=================================
+  Result: 5 PASS | 0 FAIL
+=================================
+  All rejection messages verified in QEMU

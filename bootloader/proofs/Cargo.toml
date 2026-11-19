@@ -1,0 +1,16 @@
+[package]
+name    = "qet4-bootloader-proofs"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Custom"
+
+# هذا الـ crate للإثبات فقط — يعمل على x86_64-unknown-linux-gnu (std)
+# ليس للبناء الفعلي للـ UEFI
+
+[[bin]]
+name = "proofs"
+path = "src/main.rs"
+
+[dependencies]
+qet4_abi        = { path = "../../abi" }
+bootloader-core = { path = "../core" }

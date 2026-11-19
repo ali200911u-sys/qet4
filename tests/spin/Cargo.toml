@@ -1,0 +1,20 @@
+[package]
+name = "spin"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Custom"
+
+[[bin]]
+name = "spin"
+path = "src/main.rs"
+
+[dependencies]
+qet4_api = { path = "../../qet4_api" }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true

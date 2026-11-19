@@ -1,0 +1,20 @@
+[package]
+name = "qet4_pmm"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Custom"
+
+[lib]
+name = "qet4_pmm"
+path = "src/lib.rs"
+
+[lints.rust]
+# kani يُضيف cfg(kani) خارجياً — منع تحذير unexpected_cfg
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = 2

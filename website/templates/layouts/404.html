@@ -1,0 +1,134 @@
+<main id="main-content" class="custom-404" dir="rtl">
+    <canvas id="space-canvas" class="space-canvas" aria-hidden="true"></canvas>
+
+    <!-- عناصر الفضاء الخلفية من SpaceNotFound -->
+    <div class="css-moon"></div>
+    <div class="comet"></div>
+
+    <!-- كوكب الفضاء الحلقي المضيء -->
+    <svg viewBox="0 0 200 200" class="planet-svg" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+            <radialGradient id="planetGrad" cx="30%" cy="30%">
+                <stop offset="0%" stop-color="#bae6fd" />
+                <stop offset="100%" stop-color="#0284c7" />
+            </radialGradient>
+            <filter id="glow">
+                <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+                <feMerge>
+                    <feMergeNode in="coloredBlur"/>
+                    <feMergeNode in="SourceGraphic"/>
+                </feMerge>
+            </filter>
+            <clipPath id="frontRingClip"><rect x="0" y="100" width="200" height="100" /></clipPath>
+            <clipPath id="backRingClip"><rect x="0" y="0" width="200" height="100" /></clipPath>
+        </defs>
+        <g transform="rotate(-20 100 100)">
+            <ellipse cx="100" cy="100" rx="90" ry="25" fill="none" stroke="#38bdf8" stroke-width="6" opacity="0.5" clip-path="url(#backRingClip)" />
+            <circle cx="100" cy="100" r="45" fill="url(#planetGrad)" filter="url(#glow)" />
+            <ellipse cx="100" cy="100" rx="90" ry="25" fill="none" stroke="#7dd3fc" stroke-width="8" clip-path="url(#frontRingClip)" filter="url(#glow)" />
+            <ellipse cx="100" cy="100" rx="90" ry="25" fill="none" stroke="#38bdf8" stroke-width="2" clip-path="url(#frontRingClip)" />
+        </g>
+    </svg>
+
+    <!-- رائد الفضاء السابح -->
+    <svg viewBox="0 0 200 250" class="astronaut-svg" xmlns="http://www.w3.org/2000/svg">
+        <rect x="45" y="80" width="110" height="100" rx="20" fill="#94a3b8" />
+        <path d="M 75 160 Q 60 210 50 230" stroke="#cbd5e1" stroke-width="26" stroke-linecap="round" fill="none" />
+        <path d="M 125 160 Q 140 210 150 230" stroke="#cbd5e1" stroke-width="26" stroke-linecap="round" fill="none" />
+        <path d="M 50 110 Q 10 130 20 180" stroke="#e2e8f0" stroke-width="22" stroke-linecap="round" fill="none" />
+        <path d="M 150 110 Q 190 100 180 150" stroke="#e2e8f0" stroke-width="22" stroke-linecap="round" fill="none" />
+        <rect x="55" y="90" width="90" height="85" rx="35" fill="#f8fafc" stroke="#cbd5e1" stroke-width="3" />
+        <rect x="75" y="145" width="50" height="12" rx="6" fill="#64748b" />
+        <circle cx="85" cy="120" r="6" fill="#ef4444" />
+        <circle cx="100" cy="120" r="6" fill="#f59e0b" />
+        <circle cx="115" cy="120" r="6" fill="#3b82f6" />
+        <circle cx="100" cy="65" r="48" fill="#f8fafc" stroke="#cbd5e1" stroke-width="3" />
+        <rect x="65" y="40" width="70" height="45" rx="22.5" fill="#0ea5e9" />
+        <path d="M 75 52 Q 100 42 125 52" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" fill="none" />
+        <circle cx="115" cy="65" r="3" fill="#bae6fd" />
+    </svg>
+
+    <!-- شاشة طرفية كيت4 في الفضاء -->
+    <svg viewBox="0 0 120 120" class="terminal-svg" xmlns="http://www.w3.org/2000/svg">
+        <rect x="15" y="20" width="90" height="75" rx="10" fill="#94a3b8" />
+        <rect x="25" y="30" width="70" height="55" rx="5" fill="#064e3b" />
+        <g style="direction: ltr;" text-anchor="start" font-family="monospace" font-size="10" font-weight="bold" fill="#34d399">
+            <text x="30" y="45">Qet4&gt;</text>
+            <text x="30" y="60">ERR 404</text>
+            <text x="30" y="75" class="blink-term">_</text>
+        </g>
+        <circle cx="95" cy="60" r="3" fill="#ef4444" class="term-light" />
+        <path d="M 50 95 L 40 115 L 80 115 L 70 95 Z" fill="#64748b" />
+        <rect x="30" y="110" width="60" height="5" rx="2" fill="#475569" />
+    </svg>
+
+    <!-- روبوت الفضاء النفاث -->
+    <svg viewBox="0 0 100 100" class="robot-svg" xmlns="http://www.w3.org/2000/svg">
+        <line x1="50" y1="25" x2="50" y2="10" stroke="#cbd5e1" stroke-width="3" />
+        <circle cx="50" cy="10" r="4" fill="#ef4444" class="robot-light" />
+        <rect x="30" y="25" width="40" height="35" rx="8" fill="#f8fafc" />
+        <rect x="35" y="30" width="30" height="15" rx="5" fill="#0f172a" />
+        <circle cx="45" cy="37" r="3" fill="#38bdf8" class="robot-eye" />
+        <circle cx="55" cy="37" r="3" fill="#38bdf8" class="robot-eye" />
+        <polygon points="40,60 60,60 55,70 45,70" fill="#94a3b8" />
+        <polygon points="45,70 55,70 50,90" fill="#f59e0b" class="robot-fire" />
+    </svg>
+
+    <!-- صحن طائر UFO بأضواء نابضة -->
+    <svg viewBox="0 0 200 120" class="ufo-svg" xmlns="http://www.w3.org/2000/svg">
+        <path d="M 80 80 L 40 180 L 160 180 L 120 80 Z" fill="rgba(167, 139, 250, 0.15)" />
+        <path d="M 50 60 Q 100 10 150 60 Z" fill="#60a5fa" opacity="0.8" />
+        <path d="M 65 55 Q 100 25 135 55" stroke="#bae6fd" stroke-width="4" stroke-linecap="round" fill="none" opacity="0.6"/>
+        <circle cx="100" cy="45" r="15" fill="#4ade80" />
+        <circle cx="93" cy="42" r="3" fill="#0f172a" />
+        <circle cx="107" cy="42" r="3" fill="#0f172a" />
+        <ellipse cx="100" cy="60" rx="80" ry="20" fill="#94a3b8" />
+        <ellipse cx="100" cy="63" rx="80" ry="18" fill="#64748b" />
+        <circle cx="40" cy="60" r="5" fill="#ef4444" class="ufo-light" />
+        <circle cx="70" cy="65" r="5" fill="#eab308" class="ufo-light" style="transition-delay: 0.3s;" />
+        <circle cx="100" cy="67" r="5" fill="#22c55e" class="ufo-light" style="transition-delay: 0.6s;" />
+        <circle cx="130" cy="65" r="5" fill="#eab308" class="ufo-light" style="transition-delay: 0.9s;" />
+        <circle cx="160" cy="60" r="5" fill="#ef4444" class="ufo-light" style="transition-delay: 1.2s;" />
+    </svg>
+
+    <!-- قمر صناعي في المدار -->
+    <svg viewBox="0 0 150 150" class="satellite-svg" xmlns="http://www.w3.org/2000/svg">
+        <rect x="10" y="55" width="45" height="40" fill="#1e40af" stroke="#94a3b8" stroke-width="2" />
+        <line x1="25" y1="55" x2="25" y2="95" stroke="#94a3b8" stroke-width="1" />
+        <line x1="40" y1="55" x2="40" y2="95" stroke="#94a3b8" stroke-width="1" />
+        <line x1="10" y1="75" x2="55" y2="75" stroke="#94a3b8" stroke-width="1" />
+        <rect x="95" y="55" width="45" height="40" fill="#1e40af" stroke="#94a3b8" stroke-width="2" />
+        <line x1="110" y1="55" x2="110" y2="95" stroke="#94a3b8" stroke-width="1" />
+        <line x1="125" y1="55" x2="125" y2="95" stroke="#94a3b8" stroke-width="1" />
+        <line x1="95" y1="75" x2="140" y2="75" stroke="#94a3b8" stroke-width="1" />
+        <rect x="55" y="70" width="40" height="10" fill="#cbd5e1" />
+        <rect x="65" y="50" width="20" height="50" rx="5" fill="#f8fafc" />
+        <rect x="68" y="55" width="14" height="40" fill="#94a3b8" />
+        <path d="M 60 25 Q 75 10 90 25 L 85 40 L 65 40 Z" fill="#e2e8f0" />
+        <line x1="75" y1="20" x2="75" y2="50" stroke="#64748b" stroke-width="3" />
+        <circle cx="75" cy="20" r="3" fill="#ef4444" class="sat-light" />
+    </svg>
+
+    <!-- المحتوى المركزي -->
+    <div class="space-content-wrapper">
+        <h1 class="glow-404">404</h1>
+        <h2 class="space-error-title">فقدنا الاتصال في فضاء النواة!</h2>
+        <p class="space-error-desc">
+            يبدو أن المسار الذي تحاول الوصول إليه غير موجود أو تائه بين مدارات النواة.<br>
+            لا تقلق، يمكنك العودة بسلام عبر المحطات التالية:
+        </p>
+
+        <div class="space-action-buttons">
+            <a href="/" class="space-btn space-btn-primary">
+                <span>🚀 العودة للرئيسية</span>
+            </a>
+            <a href="/docs.html" class="space-btn space-btn-secondary">
+                <span>📖 بوابة التوثيق (12)</span>
+            </a>
+            <a href="/milestones.html" class="space-btn space-btn-secondary">
+                <span>🏆 سجل الإنجازات (29)</span>
+            </a>
+        </div>
+    </div>
+</main>
+

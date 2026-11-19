@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <!-- @include partials/head.html -->
+</head>
+<body class="{{ body_class }}">
+    <a href="#main-content" class="skip-link">تخطي إلى المحتوى الرئيسي</a>
+    <div id="sr-announcer" class="sr-only" aria-live="polite"></div>
+
+    {{ content }}
+
+    {{ footer }}
+
+    <!-- @include partials/search-modal.html -->
+
+    {{ scripts }}
+</body>
+</html>

@@ -1,0 +1,57 @@
+<div class="page-layout docs-hub-layout">
+    <!-- شريط علوي للتنقل الموحد -->
+    <!-- @include partials/header.html -->
+
+    <!-- منطقة البوابة الرئيسية -->
+    <main id="main-content" class="docs-hub-container">
+        <!-- قسم العنوان والإحصائيات -->
+        <section class="docs-hub-hero">
+            <div class="badge badge-accent">
+                <span class="badge-icon">🛡️</span>
+                <span>{{ hub_badge }}</span>
+            </div>
+            <h1 class="docs-hub-title">
+                {{ hub_title_main }}<br>
+                <span class="gradient-text">{{ hub_title_highlight }}</span>
+            </h1>
+            <p class="docs-hub-desc">
+                {{ hub_desc }}
+            </p>
+
+            <!-- شريط المؤشرات السريعة -->
+            <div class="hub-stats-row">
+                {{ stats_html }}
+            </div>
+        </section>
+
+        <!-- شريط البحث الفوري في التوثيق -->
+        <div class="docs-search-wrapper">
+            <div class="docs-search-box">
+                <span class="search-icon">🔍</span>
+                <input type="text" id="docs-search-input" placeholder="ابحث في مكونات التوثيق المعماري (PMM, VMM, Sched, Kani, Syscall, Heap...)" aria-label="ابحث في مكونات التوثيق">
+                <button id="docs-search-clear" class="btn-clear-search" aria-label="مسح البحث" style="display: none;">✕</button>
+            </div>
+            <div id="docs-search-count" class="docs-search-count" aria-live="polite"></div>
+        </div>
+
+        <!-- شبكة المربعات المعمارية (Cards Grid) -->
+        <section class="docs-grid-section">
+            <div class="section-header-row">
+                <h2 class="section-title">📦 حزم النواة والمكونات المعمارية</h2>
+                <span class="section-badge">12 مكوّناً موثقاً بصفحات مستقلة</span>
+            </div>
+
+            <div class="docs-cards-grid" id="docsCardsGrid">
+                {{ cards_html }}
+            </div>
+
+            <!-- رسالة حالة البحث الفارغة عند عدم العثور على نتائج -->
+            <div id="docs-search-empty" class="search-empty-state" style="display: none;">
+                <div class="empty-icon">🔍</div>
+                <h3 class="empty-title">لم يتم العثور على أي مكوّن مطابق</h3>
+                <p class="empty-desc">جرّب البحث بمصطلحات أخرى مثل: PMM, VMM, Sched, Heap, Kani, Syscall, Bootloader</p>
+                <button id="btn-reset-docs-search" class="btn btn-secondary">إعادة ضبط البحث وعرض كافة الحزم (12)</button>
+            </div>
+        </section>
+    </main>
+</div>

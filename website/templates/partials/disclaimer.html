@@ -1,0 +1,71 @@
+<!-- نافذة التنبيه المعماري المنبثقة (Milestones Architectural Shift Modal) -->
+<div id="milestones-disclaimer-modal" class="disclaimer-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="disclaimer-title">
+    <div class="disclaimer-modal" tabindex="-1">
+        <!-- شريط علوي ملون وزخرفة -->
+        <div class="disclaimer-modal-top"></div>
+
+        <div class="disclaimer-modal-content">
+            <!-- رأس النافذة -->
+            <div class="disclaimer-header">
+                <div class="disclaimer-icon-wrap">
+                    <span class="disclaimer-icon">⚠️</span>
+                </div>
+                <div class="disclaimer-title-wrap">
+                    <h2 id="disclaimer-title" class="disclaimer-title">تنبيه معماري وتاريخي هام</h2>
+                    <span class="disclaimer-subtitle">الفارق الهندسي في سجل بناء وتطوير نواة Qet4</span>
+                </div>
+                <button id="btn-disclaimer-close" class="btn-modal-close" aria-label="إغلاق نافذة التنبيه">✕</button>
+            </div>
+
+            <!-- المقارنة التوضيحية للمراحل -->
+            <div class="disclaimer-body">
+                <div class="disclaimer-timeline-grid">
+                    <!-- المرحلة الأولى: 01 إلى 17 -->
+                    <div class="timeline-box legacy-phase">
+                        <div class="timeline-box-header">
+                            <span class="phase-badge phase-badge-legacy">المحطات 01 ← 17</span>
+                            <span class="phase-meta-title">كيرنل متراص وتطوير أولي</span>
+                        </div>
+                        <p class="timeline-box-text">
+                            في هذه المرحلة كان كل شيء <strong>مدموجاً ومبعثراً داخل الكيرنل</strong> لإثبات مفاهيم العتاد والإقلاع والتواصل الأولي.
+                        </p>
+                    </div>
+
+                    <!-- المرحلة الثانية: 18 إلى 29 -->
+                    <div class="timeline-box modern-phase">
+                        <div class="timeline-box-header">
+                            <span class="phase-badge phase-badge-modern">المحطات 18 ← 29</span>
+                            <span class="phase-meta-title">نواة صغرى نقية (Microkernel)</span>
+                        </div>
+                        <p class="timeline-box-text">
+                            بدأنا بمشروع التحويل التاريخي: <strong>عزل كل مكون وحده في حزمة مستقلة</strong> لسهولة الصيانة، وعزله أمنياً، وتوثيقه وإثباته رياضياً بـ Kani بنسبة 100%.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- خيار الشيك بوكس -->
+                <div class="disclaimer-action-box">
+                    <label class="disclaimer-checkbox-label" for="disclaimer-checkbox">
+                        <input type="checkbox" id="disclaimer-checkbox" class="disclaimer-checkbox">
+                        <span class="disclaimer-checkbox-custom"></span>
+                        <span class="disclaimer-checkbox-text">
+                            قرأت وفهمت الفارق المعماري بين محطات الكيرنل (01-17 مقابل 18-29)
+                        </span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- التذييل مع زر الموافقة -->
+            <div class="disclaimer-footer">
+                <div class="disclaimer-countdown-wrap">
+                    <span id="disclaimer-status-hint" class="status-hint">يرجى تأكيد القراءة للمتابعة</span>
+                </div>
+
+                <button id="btn-disclaimer-submit" class="btn btn-primary btn-disclaimer-submit">
+                    <span id="disclaimer-submit-text">موافق ومتابعة</span>
+                    <span class="btn-arrow">←</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

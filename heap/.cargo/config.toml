@@ -1,0 +1,12 @@
+# heap/.cargo/config.toml
+# يُلغي صراحةً إعدادات workspace الجذر
+
+[build]
+target = "x86_64-unknown-linux-gnu"
+
+[target.x86_64-unknown-linux-gnu]
+rustflags = []
+
+[unstable]
+build-std = []
+build-std-features = []

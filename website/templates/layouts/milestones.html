@@ -1,0 +1,115 @@
+<div class="page-layout">
+    <!-- شريط علوي موحد للتنقل -->
+    <!-- @include partials/header.html -->
+
+    <!-- الهيكل الرئيسي للمحطات -->
+    <main id="main-content" class="milestones-container">
+        <!-- عرض الجدول الزمني للمحطات (Timeline View) -->
+        <section id="milestones-timeline-view">
+            <div class="milestones-hero">
+                <div class="hero-top-badges">
+                    <div class="article-badge">🏆 سجل المراحل</div>
+                    <button id="btn-reopen-disclaimer" class="btn-action-pill btn-reopen-pill" title="عرض التنبيه المعماري" aria-haspopup="dialog">
+                        <span>⚠️ التنبيه المعماري والفارق بين المراحل</span>
+                    </button>
+                </div>
+                <h1>محطات بناء النواة (Milestones)</h1>
+                <p class="article-lead">
+                    سجل تاريخي يوثق تطور نواة كيت4 من الصفر وحتى اكتمال الحزم الرياضية المستقلة (29 محطة موثقة بالتسلسل الزمني).
+                </p>
+
+                <div class="milestones-meta-strip">
+                    <div class="meta-item">
+                        <span class="meta-icon">⏱️</span>
+                        <span>المرجع الزمني الموحد: <strong>GMT+3 (توقيت مكة المكرمة / بغداد)</strong></span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-icon">📦</span>
+                        <span>إجمالي المحطات: <strong>29 مرحلة موثقة</strong></span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-icon">🛡️</span>
+                        <span>البرهان الرياضي: <strong>89 إثبات رسمي بـ Kani (39 بالبوتلودر + 50 بالحزم)</strong></span>
+                    </div>
+                </div>
+
+                <!-- أزرار التصفية المتجاوبة والشاملة لإمكانية الوصول -->
+                <div class="filter-bar" role="group" aria-label="تصفية المحطات حسب الفئة المعمارية">
+                    <button class="filter-btn active" data-filter="all" aria-pressed="true">الكل (29)</button>
+                    <button class="filter-btn" data-filter="core" aria-pressed="false">العتاد والأنوية</button>
+                    <button class="filter-btn" data-filter="memory" aria-pressed="false">الذاكرة والكومة</button>
+                    <button class="filter-btn" data-filter="security" aria-pressed="false">الأمان والصلاحيات</button>
+                    <button class="filter-btn" data-filter="graphics" aria-pressed="false">الرسوميات والعرض</button>
+                    <button class="filter-btn" data-filter="boot" aria-pressed="false">محمل الإقلاع</button>
+                    <button class="filter-btn" data-filter="proof" aria-pressed="false">التحقق الرياضي</button>
+                </div>
+            </div>
+
+            <div class="milestones-list" id="milestonesList">
+                {{ timeline_cards_html }}
+            </div>
+        </section>
+
+        <!-- قارئ تفاصيل المحطة المنبثق داخلياً (In-Page Reader View) -->
+        <section id="milestones-reader-view" class="milestones-reader" style="display: none;">
+            <div class="reader-nav-bar">
+                <button id="btn-back-to-timeline" class="btn-back-timeline">
+                    <span>← العودة لكافة المحطات (29)</span>
+                </button>
+                <div class="reader-actions">
+                    <button id="btn-copy-milestone-link" class="btn-action-pill">
+                        <span>🔗 نسخ الرابط المباشر</span>
+                    </button>
+                    <a id="link-raw-markdown" href="#" target="_blank" rel="noopener noreferrer" class="btn-action-pill">
+                        <span>📄 ملف Markdown الخام (.md)</span>
+                    </a>
+                </div>
+            </div>
+
+            <!-- رأس المقال -->
+            <div class="reader-hero">
+                <div class="reader-badges">
+                    <span id="reader-milestone-id" class="m-badge">milestone-01</span>
+                    <span id="reader-milestone-tag" class="m-tag m-tag-core">العتاد والأنوية</span>
+                </div>
+                <h2 id="reader-milestone-title" class="reader-title">عنوان المحطة</h2>
+                <div class="reader-meta-row">
+                    <span id="reader-milestone-date">📅 2026-09-19</span>
+                    <span>•</span>
+                    <span id="reader-milestone-time">⏱️ 02:00 AM (GMT+3)</span>
+                    <span>•</span>
+                    <span class="status-verified">✅ مكتمل وموثق رسمياً</span>
+                </div>
+                <p id="reader-milestone-summary" class="reader-summary-lead"></p>
+            </div>
+
+            <hr class="rich-divider">
+
+            <!-- محتوى المقال الكامل المترجم -->
+            <article id="reader-milestone-body" class="reader-article-body">
+                <!-- يتم حقن المحتوى ديناميكياً من js/milestones-data.js -->
+            </article>
+
+            <!-- تذييل التنقل بين المحطات -->
+            <div class="reader-footer-nav">
+                <a id="btn-prev-milestone" href="#" class="nav-milestone-btn nav-prev">
+                    <span class="nav-arrow">→</span>
+                    <div class="nav-text-group">
+                        <span class="nav-label">المحطة السابقة</span>
+                        <span class="nav-code" id="prev-milestone-id">milestone-XX</span>
+                    </div>
+                </a>
+                <a id="btn-next-milestone" href="#" class="nav-milestone-btn nav-next">
+                    <div class="nav-text-group">
+                        <span class="nav-label">المحطة التالية</span>
+                        <span class="nav-code" id="next-milestone-id">milestone-XX</span>
+                    </div>
+                    <span class="nav-arrow">←</span>
+                </a>
+            </div>
+        </section>
+    </main>
+
+    <!-- نافذة التنبيه المعماري المنبثقة -->
+    <!-- @include partials/disclaimer.html -->
+</div>

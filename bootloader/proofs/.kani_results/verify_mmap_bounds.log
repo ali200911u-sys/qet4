@@ -1,0 +1,289 @@
+Kani Rust Verifier 0.60.0 (cargo plugin)
+warning: target feature `x87` must be enabled to ensure that the ABI of the current target can be implemented correctly
+  |
+  = note: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+  = note: for more information, see issue #116344 <https://github.com/rust-lang/rust/issues/116344>
+
+warning: target feature `sse2` must be enabled to ensure that the ABI of the current target can be implemented correctly
+  |
+  = note: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+  = note: for more information, see issue #116344 <https://github.com/rust-lang/rust/issues/116344>
+
+warning: target feature `x87` must be enabled to ensure that the ABI of the current target can be implemented correctly
+  |
+  = note: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+  = note: for more information, see issue #116344 <https://github.com/rust-lang/rust/issues/116344>
+
+warning: target feature `sse2` must be enabled to ensure that the ABI of the current target can be implemented correctly
+  |
+  = note: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+  = note: for more information, see issue #116344 <https://github.com/rust-lang/rust/issues/116344>
+
+warning: variant `S_GOP` should have an upper camel case name
+  --> src/verify_fsm.rs:15:5
+   |
+15 |     S_GOP,    // GOP جاهز
+   |     ^^^^^ help: convert the identifier to upper camel case: `SGop`
+   |
+   = note: `#[warn(non_camel_case_types)]` on by default
+
+warning: variant `S_RSDP` should have an upper camel case name
+  --> src/verify_fsm.rs:16:5
+   |
+16 |     S_RSDP,   // RSDP موجود (أو مُتجاهَل)
+   |     ^^^^^^ help: convert the identifier to upper camel case: `SRsdp`
+
+warning: variant `S_ELF` should have an upper camel case name
+  --> src/verify_fsm.rs:17:5
+   |
+17 |     S_ELF,    // kernel ELF مُحمَّل
+   |     ^^^^^ help: convert the identifier to upper camel case: `SElf`
+
+warning: variant `S_MMAP` should have an upper camel case name
+  --> src/verify_fsm.rs:18:5
+   |
+18 |     S_MMAP,   // Memory Map مُجمَّع
+   |     ^^^^^^ help: convert the identifier to upper camel case: `SMmap`
+
+warning: variant `S_EXIT` should have an upper camel case name
+  --> src/verify_fsm.rs:19:5
+   |
+19 |     S_EXIT,   // ExitBootServices ← نقطة اللاعودة
+   |     ^^^^^^ help: convert the identifier to upper camel case: `SExit`
+
+warning: variant `S_CLI` should have an upper camel case name
+  --> src/verify_fsm.rs:20:5
+   |
+20 |     S_CLI,    // المقاطعات معطّلة
+   |     ^^^^^ help: convert the identifier to upper camel case: `SCli`
+
+warning: variant `S_BOOT` should have an upper camel case name
+  --> src/verify_fsm.rs:21:5
+   |
+21 |     S_BOOT,   // BootInfo مكتملة
+   |     ^^^^^^ help: convert the identifier to upper camel case: `SBoot`
+
+warning: variant `S_FINAL` should have an upper camel case name
+  --> src/verify_fsm.rs:22:5
+   |
+22 |     S_FINAL,  // القفز للنواة
+   |     ^^^^^^^ help: convert the identifier to upper camel case: `SFinal`
+
+warning: variant `S_ERR` should have an upper camel case name
+  --> src/verify_fsm.rs:23:5
+   |
+23 |     S_ERR,    // خطأ فادح → halt
+   |     ^^^^^ help: convert the identifier to upper camel case: `SErr`
+
+warning: crate-level attribute should be in the root module
+  --> src/../../core/src/lib.rs:18:24
+   |
+18 | #![cfg_attr(not(test), no_std)]
+   |                        ^^^^^^
+   |
+   = note: `#[warn(unused_attributes)]` on by default
+
+warning: unused variable: `no_overlap`
+  --> src/verify_handover.rs:75:9
+   |
+75 |     let no_overlap =
+   |         ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_no_overlap`
+   |
+   = note: `#[warn(unused_variables)]` on by default
+
+warning: constant `MMAP_BUFFER_SIZE` is never used
+  --> src/../../core/src/lib.rs:30:11
+   |
+30 | pub const MMAP_BUFFER_SIZE: u64 = 0x1_0000;
+   |           ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` on by default
+
+warning: constant `MAX_MEMORY_REGIONS` is never used
+  --> src/../../core/src/lib.rs:36:11
+   |
+36 | pub const MAX_MEMORY_REGIONS: usize = 256;
+   |           ^^^^^^^^^^^^^^^^^^
+
+warning: function `calc_region_bytes` is never used
+   --> src/../../core/src/lib.rs:323:8
+    |
+323 | pub fn calc_region_bytes(number_of_pages: u64) -> Result<u64, &'static str> {
+    |        ^^^^^^^^^^^^^^^^^
+
+warning: struct `Elf64Phdr` is never constructed
+  --> src/verify_elf.rs:31:8
+   |
+31 | struct Elf64Phdr {
+   |        ^^^^^^^^^
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.13s
+warning: constant `PT_LOAD` is never used
+  --> src/verify_elf.rs:42:7
+   |
+42 | const PT_LOAD: u32 = 1;
+   |       ^^^^^^^
+
+warning: function `classify_efi_memory` is never used
+  --> src/verify_refinement.rs:55:4
+   |
+55 | fn classify_efi_memory(efi_type: u32) -> &'static str {
+   |    ^^^^^^^^^^^^^^^^^^^
+
+warning: Found the following unsupported constructs:
+             - caller_location (1)
+             - foreign function (1)
+         
+         Verification will fail if one or more of these constructs is reachable.
+         See https://model-checking.github.io/kani/rust-feature-support.html for more details.
+
+Checking harness verify_mmap::verify_mmap_bounds...
+CBMC 6.4.1 (cbmc-6.4.1)
+CBMC version 6.4.1 (cbmc-6.4.1) 64-bit x86_64 linux
+Reading GOTO program from file /home/ameen/qtoom/qet4/bootloader/proofs/target/kani/x86_64-unknown-linux-gnu/debug/deps/proofs-a028d8779dd7633c__RNvNtCs9LPNWmRd6gc_6proofs11verify_mmap18verify_mmap_bounds.out
+Generating GOTO Program
+Adding CPROVER library (x86_64)
+Removal of function pointers and virtual functions
+Generic Property Instrumentation
+Running with 16 object bits, 48 offset bits (user-specified)
+Starting Bounded Model Checking
+aborting path on assume(false) at file /home/runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs line 931 column 15 function std::option::Option::<u64>::expect thread 0
+aborting path on assume(false) at file /home/runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs line 2024 column 5 function std::option::expect_failed thread 0
+aborting path on assume(false) at file /home/runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs line 933 column 21 function std::option::Option::<u64>::expect thread 0
+aborting path on assume(false) at file /home/runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs line 976 column 15 function std::option::Option::<u64>::unwrap thread 0
+aborting path on assume(false) at file /home/runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs line 2015 column 5 function std::option::unwrap_failed thread 0
+aborting path on assume(false) at file /home/runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs line 978 column 21 function std::option::Option::<u64>::unwrap thread 0
+Runtime Symex: 0.0808065s
+size of program expression: 1585 steps
+slicing removed 805 assignments
+Generated 25 VCC(s), 19 remaining after simplification
+Runtime Postprocess Equation: 0.00142409s
+Passing problem to propositional reduction
+converting SSA
+Runtime Convert SSA: 0.115692s
+Running propositional reduction
+Post-processing
+Runtime Post-process: 2.5523e-05s
+Solving with CaDiCaL 2.0.0
+23164 variables, 117597 clauses
+SAT checker: instance is SATISFIABLE
+Runtime Solver: 0.0210204s
+Runtime decision procedure: 0.13831s
+Running propositional reduction
+Solving with CaDiCaL 2.0.0
+23165 variables, 117598 clauses
+SAT checker: instance is SATISFIABLE
+Runtime Solver: 0.0965539s
+Runtime decision procedure: 0.0977991s
+Running propositional reduction
+Solving with CaDiCaL 2.0.0
+23166 variables, 117599 clauses
+SAT checker: instance is UNSATISFIABLE
+Runtime Solver: 15.2518s
+Runtime decision procedure: 15.2522s
+
+RESULTS:
+Check 1: std::option::expect_failed.assertion.1
+	 - Status: SUCCESS
+	 - Description: "This is a placeholder message; Kani doesn't support message formatted at runtime"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:2024:5 in function std::option::expect_failed
+
+Check 2: std::option::Option::<u64>::expect.unreachable.1
+	 - Status: SUCCESS
+	 - Description: "unreachable code"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:931:15 in function std::option::Option::<u64>::expect
+
+Check 3: std::option::unwrap_failed.assertion.1
+	 - Status: SUCCESS
+	 - Description: "called `Option::unwrap()` on a `None` value"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:2015:5 in function std::option::unwrap_failed
+
+Check 4: std::option::Option::<u64>::unwrap.unreachable.1
+	 - Status: SUCCESS
+	 - Description: "unreachable code"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:976:15 in function std::option::Option::<u64>::unwrap
+
+Check 5: core::num::<impl u64>::checked_add.arithmetic_overflow.1
+	 - Status: SUCCESS
+	 - Description: "attempt to compute `unchecked_add` which would overflow"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/num/uint_macros.rs:543:31 in function core::num::<impl u64>::checked_add
+
+Check 6: verify_mmap::verify_mmap_bounds.assertion.1
+	 - Status: SUCCESS
+	 - Description: "attempt to divide by zero"
+	 - Location: src/verify_mmap.rs:36:17 in function verify_mmap::verify_mmap_bounds
+
+Check 7: verify_mmap::verify_mmap_bounds.arithmetic_overflow.1
+	 - Status: SUCCESS
+	 - Description: "attempt to divide by zero"
+	 - Location: src/verify_mmap.rs:36:17 in function verify_mmap::verify_mmap_bounds
+
+Check 8: verify_mmap::verify_mmap_bounds.assertion.2
+	 - Status: SUCCESS
+	 - Description: ""First descriptor out of bounds!""
+	 - Location: src/verify_mmap.rs:44:9 in function verify_mmap::verify_mmap_bounds
+
+Check 9: verify_mmap::verify_mmap_bounds.assertion.3
+	 - Status: SUCCESS
+	 - Description: "attempt to subtract with overflow"
+	 - Location: src/verify_mmap.rs:47:26 in function verify_mmap::verify_mmap_bounds
+
+Check 10: verify_mmap::verify_mmap_bounds.assertion.4
+	 - Status: SUCCESS
+	 - Description: ""Overflow in last_end!""
+	 - Location: src/verify_mmap.rs:53:9 in function verify_mmap::verify_mmap_bounds
+
+Check 11: verify_mmap::verify_mmap_bounds.assertion.5
+	 - Status: SUCCESS
+	 - Description: ""Last descriptor out of bounds!""
+	 - Location: src/verify_mmap.rs:54:9 in function verify_mmap::verify_mmap_bounds
+
+Check 12: verify_mmap::verify_mmap_bounds.assertion.6
+	 - Status: SUCCESS
+	 - Description: ""Too many memory descriptors for BootInfo!""
+	 - Location: src/verify_mmap.rs:58:5 in function verify_mmap::verify_mmap_bounds
+
+Check 13: std::option::Option::<u64>::is_some.pointer_dereference.1
+	 - Status: SUCCESS
+	 - Description: "dereference failure: pointer NULL"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:608:18 in function std::option::Option::<u64>::is_some
+
+Check 14: std::option::Option::<u64>::is_some.pointer_dereference.2
+	 - Status: SUCCESS
+	 - Description: "dereference failure: pointer invalid"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:608:18 in function std::option::Option::<u64>::is_some
+
+Check 15: std::option::Option::<u64>::is_some.pointer_dereference.3
+	 - Status: SUCCESS
+	 - Description: "dereference failure: deallocated dynamic object"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:608:18 in function std::option::Option::<u64>::is_some
+
+Check 16: std::option::Option::<u64>::is_some.pointer_dereference.4
+	 - Status: SUCCESS
+	 - Description: "dereference failure: dead object"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:608:18 in function std::option::Option::<u64>::is_some
+
+Check 17: std::option::Option::<u64>::is_some.pointer_dereference.5
+	 - Status: SUCCESS
+	 - Description: "dereference failure: pointer outside object bounds"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:608:18 in function std::option::Option::<u64>::is_some
+
+Check 18: std::option::Option::<u64>::is_some.pointer_dereference.6
+	 - Status: SUCCESS
+	 - Description: "dereference failure: invalid integer address"
+	 - Location: ../../../../../runner/.rustup/toolchains/nightly-2025-03-02-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:608:18 in function std::option::Option::<u64>::is_some
+
+Check 19: verify_mmap::verify_mmap_bounds.division-by-zero.1
+	 - Status: SUCCESS
+	 - Description: "division by zero"
+	 - Location: src/verify_mmap.rs:36:17 in function verify_mmap::verify_mmap_bounds
+
+
+SUMMARY:
+ ** 0 of 19 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 15.777618s
+
+Manual Harness Summary:
+Complete - 1 successfully verified harnesses, 0 failures, 1 total.

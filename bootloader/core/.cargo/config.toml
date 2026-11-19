@@ -1,0 +1,7 @@
+# bootloader/core/.cargo/config.toml
+#
+# يُلغي إعداد الـ parent (x86_64-unknown-uefi) لهذا المجلد
+# حتى يمكن تشغيل #[test] على الـ host (x86_64-unknown-linux-gnu)
+
+[build]
+# لا نُحدد target — يستخدم الـ host افتراضياً (linux)

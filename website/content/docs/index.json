@@ -1,0 +1,125 @@
+{
+  "section_title": "التوثيق المعماري",
+  "chapters": [
+    {
+      "slug": "bootloader",
+      "file": "01-bootloader.md",
+      "order": 1,
+      "crate": "bootloader",
+      "icon": "🚀",
+      "title": "محمل الإقلاع النقي من الصفر بـ Rust والتحقق الرياضي الكامل",
+      "subtitle": "Pure Rust UEFI Bootloader",
+      "desc": "إقلاع UEFI نقي بالكامل، جلب خريطة الذاكرة EFI، تهيئة GOP Framebuffer، وتحميل نواة ELF مع 39 برهاناً رياضياً."
+    },
+    {
+      "slug": "pmm",
+      "file": "02-pmm.md",
+      "order": 2,
+      "crate": "qet4_pmm",
+      "icon": "💾",
+      "title": "حزمة qet4_pmm — مدير الذاكرة الفيزيائية النقي وخوارزمية Bitmap Allocator",
+      "subtitle": "Physical Memory Manager",
+      "desc": "مكتبة no_std نقية بلا أي متغيرات عامة، تخصيص مصفوفي (Bitmap) حتى 4GB رام، وتعقيد زمني O(1) فائق السرعة عبر TZCNT."
+    },
+    {
+      "slug": "heap",
+      "file": "03-heap.md",
+      "order": 3,
+      "crate": "qet4_heap",
+      "icon": "📦",
+      "title": "حزمة qet4_heap — مخصص الكومة النقي مع دمج الكتل ثنائي الاتجاه وحل تسريب الحشو",
+      "subtitle": "Kernel Heap Allocator",
+      "desc": "خوارزمية Free-List مع دمج متجاور ثنائي الاتجاه، منع تسريب ذاكرة الحشو بنسبة 100%، وصفر تخصيص ديناميكي داخلي."
+    },
+    {
+      "slug": "vmm",
+      "file": "04-vmm.md",
+      "order": 4,
+      "crate": "qet4_vmm",
+      "icon": "🗺️",
+      "title": "🕶️ مدير الذاكرة الافتراضية النقي (qet4_vmm)",
+      "subtitle": "Virtual Memory Manager",
+      "desc": "جداول صفحات رباعية المستويات (PML4 إلى PT)، تجريد الوصول للذاكرة بـ Traits، وحماية العناوين الكانونية وفضاء المستخدم."
+    },
+    {
+      "slug": "sched",
+      "file": "05-sched.md",
+      "order": 5,
+      "crate": "qet4_sched",
+      "icon": "⏱️",
+      "title": "⏱️ مجدول العمليات وسياق المعالج (qet4_sched)",
+      "subtitle": "Task Scheduler & Context",
+      "desc": "16 مستوى للأولوية الصارمة مع Round-Robin، آلة حالات FSM حتمية، وحفظ سجلات المعالج عبر FXSAVE محاذاة لـ 16 بايت."
+    },
+    {
+      "slug": "cap",
+      "file": "06-cap.md",
+      "order": 6,
+      "crate": "qet4_cap",
+      "icon": "🛡️",
+      "title": "🛡️ نظام القدرات والأمان الصريح (qet4_cap)",
+      "subtitle": "Explicit Capability System",
+      "desc": "معمارية seL4-style لمصفوفة CSpace سعة 64 خانة، 6 أنواع قدرات، وتقليص الصلاحيات الصارم بدون أي ديناميكية."
+    },
+    {
+      "slug": "ipc",
+      "file": "07-ipc.md",
+      "order": 7,
+      "crate": "qet4_ipc",
+      "icon": "📬",
+      "title": "📬 صناديق التراسل الحلقية (qet4_ipc)",
+      "subtitle": "Inter-Process Communication",
+      "desc": "صناديق بريد دائرية Ring Buffer سعة 16 رسالة بـ 256 بايت، انعدام التخصيص، ومنع الكتابة الصامتة والتزوير عبر المنافذ."
+    },
+    {
+      "slug": "elf",
+      "file": "08-elf.md",
+      "order": 8,
+      "crate": "qet4_elf",
+      "icon": "📜",
+      "title": "📜 محلل ومفحّص ملفات البرامج (qet4_elf)",
+      "subtitle": "ELF64 Binary Validator",
+      "desc": "قراءة آمنة بـ read_unaligned، 10 صمامات أمان دفاعية ضد الالتفاف الحسابي واختراق فضاء الكرنل بدون أي تخصيص ديناميكي."
+    },
+    {
+      "slug": "syscall",
+      "file": "09-syscall.md",
+      "order": 9,
+      "crate": "qet4_syscall",
+      "icon": "🚪",
+      "title": "🚪 موزع نداءات النظام وحارس الصلاحيات (qet4_syscall)",
+      "subtitle": "Syscall Router & Gate",
+      "desc": "توجيه قطعي لـ 30 نداء نظام، تطهير المؤشرات ضد فضاء النواة، وحراسة الصلاحيات عبر الـ Capabilities لمنع التسلل."
+    },
+    {
+      "slug": "irq",
+      "file": "10-irq.md",
+      "order": 10,
+      "crate": "qet4_irq",
+      "icon": "⚡",
+      "title": "⚡ جدول توجيه مقاطعات العتاد (qet4_irq)",
+      "subtitle": "Hardware IRQ Dispatcher",
+      "desc": "خالٍ تماماً من static mut، حماية مقاطعة المؤقت IRQ 0، تنظيف مقاطعات الشبح عند موت العمليات، وحظر وتأكيد حتمي."
+    },
+    {
+      "slug": "sync",
+      "file": "11-sync.md",
+      "order": 11,
+      "crate": "qet4_sync",
+      "icon": "🔒",
+      "title": "🔒 أقفال التزامن الذرية وحفظ المقاطعات (qet4_sync)",
+      "subtitle": "Atomic Synchronization",
+      "desc": "قفل الدوران SpinlockIrq الآمن لتعدد الأنوية SMP، تعطيل المقاطعات محلياً قبل حيازة القفل، ونمط RAII لتحرير تلقائي."
+    },
+    {
+      "slug": "kani",
+      "file": "12-kani.md",
+      "order": 12,
+      "crate": "kani_matrix",
+      "icon": "📐",
+      "title": "📐 التحقق الرياضي الرسمي الكامل (Kani Formal Verification)",
+      "subtitle": "Formal Verification Matrix",
+      "desc": "89 برهاناً رياضياً رسمياً تغطي كافة الحزم بنسبة نجاح 100%، إثبات انعدام الهلع Panic والالتفاف الرياضي رياضياً."
+    }
+  ]
+}

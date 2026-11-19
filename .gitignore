@@ -1,0 +1,17 @@
+target/
+**/target/
+*.pdb
+*.efi
+*.elf
+*.o
+*.a
+*.img
+*.iso
+*.serial
+libs/qet4_api.zip
+*.tar.gz
+TAMRA_OS_MINISTERIAL_PROPOSAL.pdf
+tamra_os_proposal.html
+website/dist/
+website/__pycache__/
+*.pyc

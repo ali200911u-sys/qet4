@@ -1,0 +1,14 @@
+# pmm/.cargo/config.toml
+#
+# هذا الملف يتجاوز إعدادات الجذر (qet4/.cargo/config.toml)
+# لكي تعمل cargo test على الـ host بدون إعادة بناء core
+
+[build]
+# بدون target افتراضي — cargo test يعمل على x86_64-unknown-linux-gnu المثبت
+
+# نُلغي build-std للـ host target صراحةً
+# (يمنع E0152 duplicate lang item الناتج عن إعادة بناء core)
+
+[target.x86_64-unknown-linux-gnu]
+# استخدام precompiled std — لا نُعيد بناء core
+rustflags = []

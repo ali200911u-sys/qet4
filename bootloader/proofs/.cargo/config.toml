@@ -1,0 +1,12 @@
+# bootloader/proofs/.cargo/config.toml
+# يُلغي build-std من workspace الجذر عند تشغيل Kani
+# Kani يعمل على x86_64-unknown-linux-gnu ويستخدم precompiled core
+
+[build]
+# لا نُحدد target افتراضياً — Kani يتحكم بهذا
+# الـ target x86_64-qet4 فقط للبناء الفعلي، ليس للـ Kani
+
+[unstable]
+# نُصفّر build-std — يُرجع Kani لاستخدام precompiled std
+build-std = []
+build-std-features = []

@@ -1,0 +1,39 @@
+<div class="site-wrapper home-page-wrapper">
+    <div class="bg-grid"></div>
+
+    <!-- @include partials/header.html -->
+
+    <main id="main-content" class="hero-section">
+        <!-- أيقونة وماسكوت نواة كيت4 الرسمي -->
+        <div class="mascot-wrapper">
+            <img src="/qet4-icon.svg" alt="شعار وماسكوت نواة كيت4" class="mascot-img" width="140" height="140">
+        </div>
+
+        <div class="badge">
+            <span class="badge-icon">✨</span>
+            <span>{{ site.hero.badge }}</span>
+        </div>
+
+        <h1 class="hero-title">
+            {{ site.hero.title_main }}<br>
+            <span class="gradient-text">{{ site.hero.title_highlight }}</span>
+        </h1>
+
+        <p class="hero-desc">
+            {{ site.hero.description }}
+        </p>
+
+        <!-- روابط تنقل حقيقية لصفحات مستقلة -->
+        <div class="actions-group">
+            <a href="/milestones.html" class="btn btn-primary">
+                <span class="btn-icon">🏆</span>
+                <span>{{ site.hero.cta_milestones }}</span>
+                <span class="btn-arrow">←</span>
+            </a>
+            <a href="/docs.html" class="btn btn-secondary">
+                <span class="btn-icon">📖</span>
+                <span>{{ site.hero.cta_docs }}</span>
+            </a>
+        </div>
+    </main>
+</div>

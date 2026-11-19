@@ -1,0 +1,49 @@
+{
+  "section_title": "المقالات الهندسية والتحليلات المعمارية",
+  "articles": [
+    {
+      "slug": "zero-global-statics",
+      "file": "01-zero-global-statics.md",
+      "order": 1,
+      "icon": "🔒",
+      "tag": "core",
+      "tag_label": "معمارية النواة",
+      "date": "2026-11-15",
+      "title": "نواة بلا متغيرات عامة: كيف قضينا على static mut وحروب الذاكرة في Ring 0؟",
+      "desc": "دراسة معمارية تفصيلية لكيفية بناء نواة صغرى خالية 100% من المتغيرات العامة الخطرة، وتمرير الحالات كمعاملات صريحة مدعومة بأقفال SpinlockIrq المحلية."
+    },
+    {
+      "slug": "cspace-vs-posix",
+      "file": "02-cspace-vs-posix.md",
+      "order": 2,
+      "icon": "🛡️",
+      "tag": "security",
+      "tag_label": "الأمان والقدرات",
+      "date": "2026-11-10",
+      "title": "سجن القدرات CSpace: لماذا يعتبر نموذج القدرات أكثر أماناً بـ 100 مرة من صلاحيات Root في POSIX؟",
+      "desc": "مقارنة تفكيكية بين نموذج الصلاحيات المحيطية التقليدية (Ambient Authority / Root) وبين هندسة تذاكر القدرات غير القابلة للتزوير (Capabilities) بنمط seL4."
+    },
+    {
+      "slug": "kani-formal-verification",
+      "file": "03-kani-formal-verification.md",
+      "order": 3,
+      "icon": "📐",
+      "tag": "proof",
+      "tag_label": "البرهان الرياضي",
+      "date": "2026-11-05",
+      "title": "البرهان الرياضي في النوى: كيف يثبت Kani غياب الـ Panic والـ Overflow لكافة المدخلات؟",
+      "desc": "شرح عملي لكيفية تطبيق أداة Model Checking الرياضية لإثبات صحة خوارزميات إدارة الذاكرة وجداول الصفحات وتفادي أخطاء الصدفة التي تعجز عنها الاختبارات التقليدية."
+    },
+    {
+      "slug": "driver-isolation-microkernel",
+      "file": "04-driver-isolation-microkernel.md",
+      "order": 4,
+      "icon": "⚡",
+      "tag": "drivers",
+      "tag_label": "تعريفات العتاد",
+      "date": "2026-10-28",
+      "title": "طرد التعريفات إلى مساحة المستخدم: كيف تنجو نواة كيت4 من انهيار كروت الشاشة والشبكة؟",
+      "desc": "كيف تمثل تعريفات العتاد (Device Drivers) أكثر من 85% من أسباب انهيار النوى الأحادية، وكيف يحقق عزلها في مساحة المستخدم (Ring 3) صموداً معمارياً مطلقاً."
+    }
+  ]
+}
