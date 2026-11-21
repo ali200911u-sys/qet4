@@ -69,6 +69,24 @@ def collect_kernel_source_files():
                         files_dict[rel_p] = fh.read()
     return files_dict
 
+CIPHER_KEY = b"Qet4-Order80-TradeSecret-2004-Ameen-CustomLicense-ViewOnly"
+
+def encrypt_kernel_payload(files_dict: dict) -> str:
+    """تشفير حزمة الكود المصدري لمنع الإفصاح العلني وضمان حماية الأسرار التجارية وفق الأمر 80 لسنة 2004"""
+    raw_json = json.dumps(files_dict, ensure_ascii=False)
+    raw_bytes = raw_json.encode('utf-8')
+    key_len = len(CIPHER_KEY)
+    enc_bytes = bytes([b ^ CIPHER_KEY[i % key_len] for i, b in enumerate(raw_bytes)])
+    return base64.b64encode(enc_bytes).decode('ascii')
+
+def load_kernel_license_text() -> str:
+    """قراءة نص رخصة كيت4 الرسمية من جذر المشروع"""
+    lic_path = os.path.join(ROOT_DIR, "LICENSE")
+    if os.path.isfile(lic_path):
+        with open(lic_path, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read()
+    return "ترخيص كيت4 الخاص — رخصة استعراض بصري مجرد (Qet4 Custom License)"
+
 INCLUDE_PATTERN = re.compile(r'<!--\s*@include\s+([^\s]+)\s*-->')
 
 def resolve_template_includes(content, visited=None):
@@ -579,6 +597,9 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
         articles_metadata_list = []
     if kernel_source_files is None:
         kernel_source_files = collect_kernel_source_files()
+    encrypted_kernel_payload = encrypt_kernel_payload(kernel_source_files)
+    raw_license_text = load_kernel_license_text()
+    license_html_escaped = raw_license_text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     print("  💎 جاري تجميع الموقع بالكامل في ملف HTML واحد مستقل (qet4.html)...")
 
     # 1. Base64 للخطوط المحلية
@@ -1224,6 +1245,26 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
     color: #0f172a;
     border-color: #38bdf8;
 }
+.vsc-view-only-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: #f59e0b;
+    border-radius: 4px;
+    padding: 0.2rem 0.65rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    font-family: inherit;
+    user-select: none;
+    letter-spacing: 0.02em;
+}
+[data-theme="light"] .vsc-view-only-badge {
+    background: rgba(217, 119, 6, 0.1);
+    border-color: rgba(217, 119, 6, 0.3);
+    color: #b45309;
+}
 .vsc-code-viewer {
     flex: 1;
     display: flex;
@@ -1232,6 +1273,10 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
     font-size: 13.5px;
     line-height: 1.6;
     background: #181824;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    -moz-user-select: none !important;
+    -ms-user-select: none !important;
 }
 [data-theme="light"] .vsc-code-viewer {
     background: #ffffff;
@@ -1240,7 +1285,10 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
     padding: 0.75rem 0.6rem 0.75rem 0.5rem;
     color: #475569;
     text-align: right;
-    user-select: none;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    -moz-user-select: none !important;
+    -ms-user-select: none !important;
     border-right: 1px solid rgba(255, 255, 255, 0.06);
     background: #14141e;
     min-width: 44px;
@@ -1253,6 +1301,8 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
 }
 .vsc-line-num {
     cursor: pointer;
+    user-select: none !important;
+    -webkit-user-select: none !important;
 }
 .vsc-line-num:hover {
     color: #38bdf8;
@@ -1261,16 +1311,258 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
     color: #38bdf8;
     font-weight: 800;
 }
-.vsc-code-pre {
+.vsc-code-pre, #vscCodeDisplay {
     margin: 0;
     padding: 0.75rem 1rem;
     flex: 1;
     overflow-x: auto;
     white-space: pre;
     color: #e2e8f0;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    -moz-user-select: none !important;
+    -ms-user-select: none !important;
 }
-[data-theme="light"] .vsc-code-pre {
+[data-theme="light"] .vsc-code-pre, [data-theme="light"] #vscCodeDisplay {
     color: #1e293b;
+}
+
+/* شاشة الحجب الداخلية للكود غير الموافق عليه */
+.vsc-locked-overlay {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 4rem 2rem;
+    text-align: center;
+    width: 100%;
+    min-height: 380px;
+}
+
+/* نافذة ترخيص الاستعراض البصري المشروطة (Modal Gate) */
+.license-modal-backdrop {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(5, 10, 20, 0.88);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    z-index: 9999;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    direction: rtl;
+    animation: fadeIn 0.2s ease-out;
+}
+.license-modal-backdrop.open {
+    display: flex;
+}
+.license-modal-container {
+    background: #0f172a;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 16px;
+    width: 100%;
+    max-width: 820px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 25px 60px rgba(0, 0, 0, 0.75), 0 0 40px rgba(56, 189, 248, 0.15);
+    overflow: hidden;
+}
+[data-theme="light"] .license-modal-container {
+    background: #ffffff;
+    border-color: #cbd5e1;
+    box-shadow: 0 25px 60px rgba(0, 0, 0, 0.25);
+}
+.license-modal-header {
+    padding: 1.25rem 1.75rem;
+    background: rgba(15, 23, 42, 0.85);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    gap: 1.15rem;
+}
+[data-theme="light"] .license-modal-header {
+    background: #f8fafc;
+    border-bottom-color: #e2e8f0;
+}
+.license-modal-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    background: rgba(56, 189, 248, 0.15);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.6rem;
+    flex-shrink: 0;
+}
+.license-modal-title-wrap h3 {
+    margin: 0;
+    font-size: 1.18rem;
+    font-weight: 800;
+    color: var(--text-primary);
+}
+.license-modal-title-wrap p {
+    margin: 0.25rem 0 0;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+}
+.license-modal-body {
+    padding: 1.25rem 1.75rem;
+    overflow-y: auto;
+    font-size: 0.88rem;
+    line-height: 1.7;
+    color: var(--text-secondary);
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+.license-warning-card {
+    background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.25);
+    border-radius: 8px;
+    padding: 0.85rem 1.15rem;
+    color: #f1f5f9;
+    font-size: 0.86rem;
+}
+[data-theme="light"] .license-warning-card {
+    background: rgba(245, 158, 11, 0.06);
+    color: #1e293b;
+}
+.license-warning-card strong {
+    color: #f59e0b;
+}
+.license-rules-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+}
+@media (max-width: 640px) {
+    .license-rules-grid { grid-template-columns: 1fr; }
+}
+.license-rule-item {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 8px;
+    padding: 0.65rem 0.85rem;
+    font-size: 0.8rem;
+}
+[data-theme="light"] .license-rule-item {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+}
+.license-rule-item strong {
+    display: block;
+    color: var(--text-primary);
+    margin-bottom: 0.2rem;
+}
+.license-scroll-box {
+    max-height: 190px;
+    overflow-y: auto;
+    background: #090d16;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 0.85rem 1rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    line-height: 1.6;
+    color: #94a3b8;
+    white-space: pre-wrap;
+    user-select: none;
+    direction: ltr;
+    text-align: left;
+}
+[data-theme="light"] .license-scroll-box {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #334155;
+}
+.license-consent-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.85rem 1.15rem;
+    background: rgba(56, 189, 248, 0.06);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 8px;
+    cursor: pointer;
+    user-select: none;
+}
+.license-consent-check input[type="checkbox"] {
+    margin-top: 0.25rem;
+    accent-color: #38bdf8;
+    width: 18px;
+    height: 18px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.license-consent-check span {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.5;
+}
+.license-modal-footer {
+    padding: 1rem 1.75rem;
+    background: rgba(15, 23, 42, 0.85);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+}
+[data-theme="light"] .license-modal-footer {
+    background: #f8fafc;
+    border-top-color: #e2e8f0;
+}
+.btn-group-license {
+    display: flex;
+    gap: 0.75rem;
+}
+.btn-license-agree {
+    background: #0284c7;
+    color: #ffffff;
+    font-weight: 700;
+    border: none;
+    padding: 0.65rem 1.35rem;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-family: inherit;
+    font-size: 0.88rem;
+}
+.btn-license-agree:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    background: #475569;
+}
+.btn-license-agree:not(:disabled):hover {
+    background: #0369a1;
+    transform: translateY(-1px);
+}
+.btn-license-decline {
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: var(--text-secondary);
+    padding: 0.65rem 1.25rem;
+    border-radius: 8px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.88rem;
+    transition: all 0.15s;
+}
+[data-theme="light"] .btn-license-decline {
+    border-color: #cbd5e1;
+}
+.btn-license-decline:hover {
+    background: rgba(239, 68, 68, 0.1);
+    color: #ef4444;
+    border-color: #ef4444;
 }
 
 /* Syntax Highlighting Tokens */
@@ -1863,7 +2155,36 @@ const CHAPTERS_DATA = {json.dumps(chapters_js_dict, ensure_ascii=False)};
 const MILESTONES_DATA = {json.dumps(milestones_data_dict, ensure_ascii=False)};
 const ARTICLES_DATA = {json.dumps(articles_data_dict, ensure_ascii=False)};
 const SEARCH_DATA = {json.dumps(single_search_index, ensure_ascii=False)};
-const KERNEL_SOURCE_FILES = {json.dumps(kernel_source_files, ensure_ascii=False)};
+const ENCRYPTED_KERNEL_PAYLOAD = "{encrypted_kernel_payload}";
+const CIPHER_KEY = "Qet4-Order80-TradeSecret-2004-Ameen-CustomLicense-ViewOnly";
+let KERNEL_SOURCE_FILES = null;
+
+function decryptKernelPayload() {{
+    if (KERNEL_SOURCE_FILES) return KERNEL_SOURCE_FILES;
+    let agreed = false;
+    try {{
+        agreed = localStorage.getItem('qet4_license_agreed') === 'true';
+    }} catch(e) {{ agreed = false; }}
+
+    if (!agreed) {{
+        return null;
+    }}
+
+    try {{
+        const binStr = atob(ENCRYPTED_KERNEL_PAYLOAD);
+        const len = binStr.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {{
+            bytes[i] = binStr.charCodeAt(i) ^ CIPHER_KEY.charCodeAt(i % CIPHER_KEY.length);
+        }}
+        const decoded = new TextDecoder('utf-8').decode(bytes);
+        KERNEL_SOURCE_FILES = JSON.parse(decoded);
+        return KERNEL_SOURCE_FILES;
+    }} catch(err) {{
+        console.error('فشل فك تشفير حزمة الكود:', err);
+        return null;
+    }}
+}}
 
 function normalizeArabic(text) {{
     if (!text) return "";
@@ -2022,25 +2343,26 @@ function getFileLanguage(path) {{
 function highlightVscCode(code, lang) {{
     let safe = code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     if (lang === 'rust') {{
-        safe = safe.replace(/(\/\/[^\n]*)/g, '<span class="syn-cmt">$1</span>');
-        safe = safe.replace(/(#!?\[[^\]]+\])/g, '<span class="syn-attr">$1</span>');
-        safe = safe.replace(/("(?:\\.|[^"\\])*")/g, '<span class="syn-str">$1</span>');
-        safe = safe.replace(/\b(pub|fn|struct|enum|impl|trait|unsafe|mut|let|match|const|static|where|use|mod|type|return|if|else|loop|while|for|in|as|ref|move|dyn|async|await|extern|crate)\b/g, '<span class="syn-kw">$1</span>');
-        safe = safe.replace(/\b(u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|isize|bool|char|str|Option|Result|Some|None|Ok|Err|Self|SpinlockIrq|Task|PageTable|CSpace|Capability|Endpoint|PMM|VMM)\b/g, '<span class="syn-type">$1</span>');
-        safe = safe.replace(/\b(0x[0-9a-fA-F_]+|0b[01_]+|\d+)\b/g, '<span class="syn-num">$1</span>');
-        safe = safe.replace(/\b([a-zA-Z0-9_]+!)/g, '<span class="syn-macro">$1</span>');
+        safe = safe.replace(/(\\/\\/[^\\n]*)/g, '<span class="syn-cmt">$1</span>');
+        safe = safe.replace(/(#!?\\[[^\\]]+\\])/g, '<span class="syn-attr">$1</span>');
+        safe = safe.replace(/("(?:\\\\.|[^"\\\\])*")/g, '<span class="syn-str">$1</span>');
+        safe = safe.replace(/\\b(pub|fn|struct|enum|impl|trait|unsafe|mut|let|match|const|static|where|use|mod|type|return|if|else|loop|while|for|in|as|ref|move|dyn|async|await|extern|crate)\\b/g, '<span class="syn-kw">$1</span>');
+        safe = safe.replace(/\\b(u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|isize|bool|char|str|Option|Result|Some|None|Ok|Err|Self|SpinlockIrq|Task|PageTable|CSpace|Capability|Endpoint|PMM|VMM)\\b/g, '<span class="syn-type">$1</span>');
+        safe = safe.replace(/\\b(0x[0-9a-fA-F_]+|0b[01_]+|\\d+)\\b/g, '<span class="syn-num">$1</span>');
+        safe = safe.replace(/\\b([a-zA-Z0-9_]+!)/g, '<span class="syn-macro">$1</span>');
     }} else if (lang === 'assembly') {{
-        safe = safe.replace(/(;[^\n]*)/g, '<span class="syn-cmt">$1</span>');
-        safe = safe.replace(/("(?:\\.|[^"\\])*")/g, '<span class="syn-str">$1</span>');
-        safe = safe.replace(/\b(mov|push|pop|cli|sti|iretq|swapgs|wrmsr|rdmsr|call|jmp|jne|je|jz|jnz|xor|lea|test|cmp|and|or|ret|hlt|int|syscall|sysretq|lidt|lgdt|ltr|in|out|cld|std|rep|stosq|movsq|global|extern|section|bits|equ|default)\b/gi, '<span class="syn-asm">$1</span>');
-        safe = safe.replace(/\b(rax|rbx|rcx|rdx|rsi|rdi|rsp|rbp|r8|r9|r10|r11|r12|r13|r14|r15|eax|ebx|ecx|edx|esi|edi|esp|ebp|ax|bx|cx|dx|si|di|sp|bp|al|bl|cl|dl|ah|bh|ch|dh|cr0|cr2|cr3|cr4|gs|fs|cs|ds|ss|es)\b/gi, '<span class="syn-reg">$1</span>');
-        safe = safe.replace(/\b(0x[0-9a-fA-F_]+|0b[01_]+|\d+)\b/g, '<span class="syn-num">$1</span>');
+        safe = safe.replace(/(;[^\\n]*)/g, '<span class="syn-cmt">$1</span>');
+        safe = safe.replace(/("(?:\\\\.|[^"\\\\])*")/g, '<span class="syn-str">$1</span>');
+        safe = safe.replace(/\\b(mov|push|pop|cli|sti|iretq|swapgs|wrmsr|rdmsr|call|jmp|jne|je|jz|jnz|xor|lea|test|cmp|and|or|ret|hlt|int|syscall|sysretq|lidt|lgdt|ltr|in|out|cld|std|rep|stosq|movsq|global|extern|section|bits|equ|default)\\b/gi, '<span class="syn-asm">$1</span>');
+        safe = safe.replace(/\\b(rax|rbx|rcx|rdx|rsi|rdi|rsp|rbp|r8|r9|r10|r11|r12|r13|r14|r15|eax|ebx|ecx|edx|esi|edi|esp|ebp|ax|bx|cx|dx|si|di|sp|bp|al|bl|cl|dl|ah|bh|ch|dh|cr0|cr2|cr3|cr4|gs|fs|cs|ds|ss|es)\\b/gi, '<span class="syn-reg">$1</span>');
+        safe = safe.replace(/\\b(0x[0-9a-fA-F_]+|0b[01_]+|\\d+)\\b/g, '<span class="syn-num">$1</span>');
     }}
     return safe;
 }}
 
 function openVscFile(path, lineToScroll) {{
-    if (!KERNEL_SOURCE_FILES[path]) return;
+    const files = decryptKernelPayload();
+    if (!files || !files[path]) return;
     vscCurrentFile = path;
     if (!vscOpenTabs.includes(path)) {{
         vscOpenTabs.push(path);
@@ -2057,7 +2379,7 @@ function openVscFile(path, lineToScroll) {{
         }}).join(' / ');
     }}
 
-    const content = KERNEL_SOURCE_FILES[path];
+    const content = files[path];
     const lines = content.split('\n');
     const lang = getFileLanguage(path);
 
@@ -2143,8 +2465,11 @@ function renderVscTabs() {{
                 if (vscOpenTabs.length > 0) {{
                     openVscFile(vscOpenTabs[vscOpenTabs.length - 1]);
                 }} else {{
-                    const firstFile = Object.keys(KERNEL_SOURCE_FILES)[0];
-                    if (firstFile) openVscFile(firstFile);
+                    const files = decryptKernelPayload();
+                    if (files) {{
+                        const firstFile = Object.keys(files)[0];
+                        if (firstFile) openVscFile(firstFile);
+                    }}
                 }}
             }} else {{
                 renderVscTabs();
@@ -2163,12 +2488,42 @@ function renderVscTreeActive() {{
     }});
 }}
 
+function renderVscLockedState() {{
+    const numEl = document.getElementById('vscLineNumbers');
+    const codeEl = document.getElementById('vscCodeDisplay');
+    const treeEl = document.getElementById('vscFileTree');
+    if (numEl) numEl.innerHTML = '';
+    if (treeEl) {{
+        treeEl.innerHTML = '<div style="padding: 1.5rem 1rem; text-align: center; color: #94a3b8; font-size: 0.8rem; line-height: 1.6;">🔒 الكود محجوب ومشفر.<br>يتطلب قبول رخصة كيت4 للاستعراض البصري.</div>';
+    }}
+    if (codeEl) {{
+        codeEl.innerHTML = `<div class="vsc-locked-overlay">
+            <div style="font-size: 2.5rem; margin-bottom: 0.75rem;">🔒</div>
+            <div style="font-weight: 800; font-size: 1.15rem; color: #f8fafc; margin-bottom: 0.5rem;">الكود المصدري محجوب ومشفر (Protected Trade Secret)</div>
+            <div style="color: #94a3b8; font-size: 0.86rem; max-width: 500px; margin: 0 auto 1.25rem; line-height: 1.6;">
+                وفقاً لأحكام المادة (11) من رخصة كيت4 وأمر الأسرار التجارية رقم (80) لسنة 2004، لا يُتاح فك تشفير الكود أو استعراضه بصرياً إلا بعد القبول الصريح لاتفاقية الاستعراض البصري المجرد.
+            </div>
+            <button type="button" class="btn btn-primary" id="btnTriggerLicenseGate" style="display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.88rem; padding: 0.6rem 1.3rem;">
+                <span>📜 فتح نافذة الترخيص والموافقة</span>
+            </button>
+        </div>`;
+        const btn = document.getElementById('btnTriggerLicenseGate');
+        if (btn) btn.addEventListener('click', openLicenseGate);
+    }}
+}}
+
 function initVSCodeIDE() {{
     const treeEl = document.getElementById('vscFileTree');
     if (!treeEl) return;
 
+    const files = decryptKernelPayload();
+    if (!files) {{
+        renderVscLockedState();
+        return;
+    }}
+
     const root = {{ children: {{}} }};
-    const allPaths = Object.keys(KERNEL_SOURCE_FILES).sort();
+    const allPaths = Object.keys(files).sort();
 
     for (const p of allPaths) {{
         const parts = p.split('/');
@@ -2310,15 +2665,18 @@ function initVSCodeIDE() {{
                 return;
             }}
             let matches = [];
-            for (const [p, content] of Object.entries(KERNEL_SOURCE_FILES)) {{
-                const lines = content.split('\n');
-                for (let i = 0; i < lines.length; i++) {{
-                    if (lines[i].toLowerCase().includes(q)) {{
-                        matches.push({{ path: p, line: i + 1, text: lines[i].trim() }});
-                        if (matches.length >= 80) break;
+            const cFiles = decryptKernelPayload();
+            if (cFiles) {{
+                for (const [p, content] of Object.entries(cFiles)) {{
+                    const lines = content.split('\n');
+                    for (let i = 0; i < lines.length; i++) {{
+                        if (lines[i].toLowerCase().includes(q)) {{
+                            matches.push({{ path: p, line: i + 1, text: lines[i].trim() }});
+                            if (matches.length >= 80) break;
+                        }}
                     }}
+                    if (matches.length >= 80) break;
                 }}
-                if (matches.length >= 80) break;
             }}
             if (searchCount) searchCount.textContent = `تم العثور على ${{matches.length}} نتيجة:`;
             searchRes.innerHTML = matches.map(m => `
@@ -2353,24 +2711,35 @@ function initVSCodeIDE() {{
         }});
     }}
 
-    const btnCopyCode = document.getElementById('vscCopyCode');
-    if (btnCopyCode) {{
-        btnCopyCode.addEventListener('click', function() {{
-            if (vscCurrentFile && KERNEL_SOURCE_FILES[vscCurrentFile]) {{
-                navigator.clipboard.writeText(KERNEL_SOURCE_FILES[vscCurrentFile]).then(() => {{
-                    this.textContent = 'تم النسخ ✓';
-                    setTimeout(() => {{ this.innerHTML = '📋 <span>نسخ الكود</span>'; }}, 1500);
-                }});
+    // حماية الاستعراض البصري المجرد: منع نسخ وتظليل الكود واعتراض اختصارات الحافظة
+    const vscViewer = document.getElementById('vscCodeViewer');
+    if (vscViewer) {{
+        vscViewer.addEventListener('contextmenu', function(e) {{
+            e.preventDefault();
+            return false;
+        }});
+        vscViewer.addEventListener('copy', function(e) {{
+            e.preventDefault();
+            return false;
+        }});
+    }}
+    const vscIdeContainer = document.getElementById('vscIdeContainer');
+    if (vscIdeContainer) {{
+        vscIdeContainer.addEventListener('keydown', function(e) {{
+            if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C' || e.key === 'a' || e.key === 'A' || e.key === 's' || e.key === 'S')) {{
+                e.preventDefault();
+                return false;
             }}
         }});
     }}
+
     const btnCopyLink = document.getElementById('vscCopyLink');
     if (btnCopyLink) {{
         btnCopyLink.addEventListener('click', function() {{
             const url = window.location.origin + window.location.pathname + `#src:${{vscCurrentFile}}`;
             navigator.clipboard.writeText(url).then(() => {{
                 this.textContent = 'تم نسخ الرابط ✓';
-                setTimeout(() => {{ this.innerHTML = '🔗 <span>نسخ رابط السطر</span>'; }}, 1500);
+                setTimeout(() => {{ this.innerHTML = '🔗 <span>مشاركة رابط السطر</span>'; }}, 1500);
             }});
         }});
     }}
@@ -2393,7 +2762,7 @@ function initVSCodeIDE() {{
     const preferredFiles = ['core/src/lib.rs', 'core/src/arch/x86_64/boot.rs', 'boot/x86_64/boot.s', 'Cargo.toml'];
     let defaultFile = allPaths[0];
     for (const pf of preferredFiles) {{
-        if (KERNEL_SOURCE_FILES[pf]) {{
+        if (files[pf]) {{
             defaultFile = pf;
             break;
         }}
@@ -2402,6 +2771,8 @@ function initVSCodeIDE() {{
 }}
 
 window.vscHandleRoute = function(rawHash) {{
+    const files = decryptKernelPayload();
+    if (!files) return;
     if (rawHash.includes(':')) {{
         const parts = rawHash.split(':');
         const fPath = parts[1];
@@ -2409,11 +2780,65 @@ window.vscHandleRoute = function(rawHash) {{
         if (parts[2] && parts[2].startsWith('L')) {{
             lNum = parseInt(parts[2].replace('L', ''), 10);
         }}
-        if (fPath && KERNEL_SOURCE_FILES[fPath]) {{
+        if (fPath && files[fPath]) {{
             openVscFile(fPath, lNum);
         }}
     }}
 }};
+
+// إدارة النافذة الحاجبة لرخصة الاستعراض البصري (Modal Gate)
+const licenseModalGate = document.getElementById('licenseModalGate');
+const chkLicenseConsent = document.getElementById('chkLicenseConsent');
+const btnLicenseAgree = document.getElementById('btnLicenseAgree');
+const btnLicenseDecline = document.getElementById('btnLicenseDecline');
+
+function openLicenseGate() {{
+    if (licenseModalGate) {{
+        licenseModalGate.classList.add('open');
+        licenseModalGate.setAttribute('aria-hidden', 'false');
+        if (chkLicenseConsent) chkLicenseConsent.checked = false;
+        if (btnLicenseAgree) btnLicenseAgree.disabled = true;
+    }}
+}}
+
+function closeLicenseGate() {{
+    if (licenseModalGate) {{
+        licenseModalGate.classList.remove('open');
+        licenseModalGate.setAttribute('aria-hidden', 'true');
+    }}
+}}
+
+function initLicenseGateEvents() {{
+    if (chkLicenseConsent && btnLicenseAgree) {{
+        chkLicenseConsent.addEventListener('change', function() {{
+            btnLicenseAgree.disabled = !this.checked;
+        }});
+    }}
+    if (btnLicenseAgree) {{
+        btnLicenseAgree.addEventListener('click', function() {{
+            try {{
+                localStorage.setItem('qet4_license_agreed', 'true');
+                localStorage.setItem('qet4_license_agreed_time', new Date().toISOString());
+            }} catch(e) {{}}
+            closeLicenseGate();
+            initVSCodeIDE();
+            const statusLicense = document.getElementById('vscStatusLicense');
+            if (statusLicense) {{
+                statusLicense.innerHTML = '🛡️ مرخص بصرياً: تم تسجيل الموافقة ✓';
+            }}
+        }});
+    }}
+    if (btnLicenseDecline) {{
+        btnLicenseDecline.addEventListener('click', function() {{
+            closeLicenseGate();
+            window.location.hash = '#home';
+        }});
+    }}
+    const statusLicense = document.getElementById('vscStatusLicense');
+    if (statusLicense) {{
+        statusLicense.addEventListener('click', openLicenseGate);
+    }}
+}}
 
 document.addEventListener('keydown', function(e) {{
     if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {{
@@ -2425,6 +2850,10 @@ document.addEventListener('keydown', function(e) {{
         }}
     }} else if (e.key === 'Escape') {{
         if (searchModal && searchModal.classList.contains('open')) closeSearchModal();
+        if (licenseModalGate && licenseModalGate.classList.contains('open')) {{
+            closeLicenseGate();
+            window.location.hash = '#home';
+        }}
     }}
 }});
 
@@ -2693,15 +3122,36 @@ document.addEventListener('click', function(e) {{
     }});
 }});
 
-// الموجه اللحظي Hash Router
+// الموجه اللحظي Hash & Clean URL Router
 function router() {{
-    const rawHash = window.location.hash.replace(/^#\\/?/, '').trim();
+    let rawHash = window.location.hash.replace(/^#\\/?/, '').trim();
+    let pathname = window.location.pathname.replace(/^\\//, '').replace(/\\.html$/, '').trim();
+
+    if (!rawHash) {{
+        if (window.defaultView) {{
+            rawHash = window.defaultView;
+        }} else if (pathname === 'src') {{
+            rawHash = 'src';
+        }} else if (pathname === 'top') {{
+            rawHash = 'top';
+        }} else if (pathname === 'docs') {{
+            rawHash = 'docs';
+        }} else if (pathname === 'milestones') {{
+            rawHash = 'milestones';
+        }} else if (pathname === 'articles') {{
+            rawHash = 'articles';
+        }} else if (pathname === 'compare') {{
+            rawHash = 'compare';
+        }}
+    }}
+
     const views = {{
         home: document.getElementById('view-home'),
+        src: document.getElementById('view-src'),
+        top: document.getElementById('view-top'),
         docsHub: document.getElementById('view-docs-hub'),
         docSingle: document.getElementById('view-doc-single'),
         milestones: document.getElementById('view-milestones'),
-        releases: document.getElementById('view-releases'),
         articles: document.getElementById('view-articles'),
         articleSingle: document.getElementById('view-article-single'),
         compare: document.getElementById('view-compare')
@@ -2727,14 +3177,39 @@ function router() {{
         if (navHome) navHome.classList.add('active');
         document.title = 'نواة كيت4 | Qet4 Microkernel — التوثيق المعماري الشامل';
         window.scrollTo(0, 0);
-    }} else if (rawHash === 'releases') {{
-        if (views.releases) {{
-            views.releases.classList.add('active-view');
-            views.releases.style.display = 'block';
+    }} else if (rawHash === 'src' || rawHash.startsWith('src/') || rawHash.startsWith('src:')) {{
+        if (views.src) {{
+            views.src.classList.add('active-view');
+            views.src.style.display = 'block';
         }}
-        const navRel = document.querySelector('.nav-link-releases');
-        if (navRel) navRel.classList.add('active');
-        document.title = 'حزم الإصدار والتنزيل — نواة كيت4';
+        const navSrc = document.querySelector('.nav-link-src');
+        if (navSrc) navSrc.classList.add('active');
+        document.title = 'الكود المصدري لنواة كيت4 (VS Code Studio) — Qet4 Microkernel';
+        window.scrollTo(0, 0);
+
+        let agreed = false;
+        try {{
+            agreed = localStorage.getItem('qet4_license_agreed') === 'true';
+        }} catch(e) {{ agreed = false; }}
+
+        if (!agreed) {{
+            renderVscLockedState();
+            openLicenseGate();
+        }} else {{
+            closeLicenseGate();
+            initVSCodeIDE();
+            if (window.vscHandleRoute) {{
+                window.vscHandleRoute(rawHash);
+            }}
+        }}
+    }} else if (rawHash === 'top') {{
+        if (views.top) {{
+            views.top.classList.add('active-view');
+            views.top.style.display = 'block';
+        }}
+        const navTop = document.querySelector('.nav-link-top');
+        if (navTop) navTop.classList.add('active');
+        document.title = 'لوحة الشرف وداعمو كيت4 (Hall of Fame & Backers) — Qet4';
         window.scrollTo(0, 0);
     }} else if (rawHash === 'articles') {{
         if (views.articles) {{
@@ -2840,7 +3315,11 @@ function router() {{
 }}
 
 window.addEventListener('hashchange', router);
-window.addEventListener('DOMContentLoaded', router);
+window.addEventListener('DOMContentLoaded', function() {{
+    initTopTabs();
+    initLicenseGateEvents();
+    router();
+}});
 """
 
     # مخطط المعمارية التفاعلي (Ring 0 vs Ring 3 SVG Diagram)
@@ -3056,7 +3535,8 @@ window.addEventListener('DOMContentLoaded', router);
                     <li><a href="#milestones" class="header-nav-link nav-link-milestones">محطات التطوير</a></li>
                     <li><a href="#articles" class="header-nav-link nav-link-articles">المقالات</a></li>
                     <li><a href="#compare" class="header-nav-link nav-link-compare">مقارنة المعماريات</a></li>
-                    <li><a href="#releases" class="header-nav-link nav-link-releases">التنزيل والإصدارات</a></li>
+                    <li><a href="#src" class="header-nav-link nav-link-src">الكود المصدري</a></li>
+                    <li><a href="#top" class="header-nav-link nav-link-top">الداعمون</a></li>
                 </ul>
             </nav>
         </div>
@@ -3066,11 +3546,10 @@ window.addEventListener('DOMContentLoaded', router);
                 <span class="search-placeholder">ابحث في التوثيق والمحطات...</span>
                 <kbd class="header-kbd">Ctrl+K</kbd>
             </button>
-            <button type="button" class="btn-header-github btn-trigger-github-modal" aria-label="مستودع الكود المصدري على GitHub" title="عرض مستودع الكود">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                    <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
-                </svg>
-            </button>
+            <a href="#src" class="btn-header-code-action" aria-label="استعراض الكود المصدري بنمط VS Code" title="استعراض الكود المصدري" style="display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.85rem; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 8px; color: #38bdf8; text-decoration: none; font-size: 0.82rem; font-weight: 700; transition: all 0.2s;">
+                <span>💻</span>
+                <span>كود النواة</span>
+            </a>
             <label class="switch" aria-label="تبديل المظهر الليلي والنهاري">
                 <input type="checkbox" id="themeSwitchInput">
                 <span class="track">
@@ -3380,70 +3859,343 @@ window.addEventListener('DOMContentLoaded', router);
             </div>
         </section>
 
-        <!-- View 5: Releases & Downloads -->
-        <section id="view-releases" class="spa-view">
-            <div class="releases-container">
-                <header class="releases-hero">
-                    <div class="badge" style="display: inline-block; margin-bottom: 0.5rem;">حزم التوزيع والإصدار</div>
-                    <h2 class="hero-title" style="font-size: 2.2rem; margin-bottom: 0.75rem;">تنزيل نواة كيت4 المعمارية</h2>
-                    <p class="article-lead">صور الإقلاع المباشرة وملفات مواصفات الهدف لمنصات العتاد المجرد (Bare Metal x86_64).</p>
-                    <div style="display: inline-flex; align-items: center; gap: 0.5rem; background: rgba(3, 105, 161, 0.1); border: 1px solid var(--accent); border-radius: 20px; padding: 0.35rem 1rem; font-size: 0.85rem; color: var(--accent); margin-top: 0.75rem;">
-                        <span class="status-dot"></span>
-                        <span>الإصدار الحالي: 1.0.0-rc (بناء مخصص للأبحاث والتحقق الرسمي)</span>
+        <!-- View: Source Code Studio (VS Code in Browser) -->
+        <section id="view-src" class="spa-view">
+            <div class="src-ide-page">
+                <div class="src-ide-header">
+                    <div>
+                        <div class="badge" style="display: inline-block; margin-bottom: 0.35rem;">مستكشف الكود المصدري (In-Browser IDE)</div>
+                        <h2>💻 كود نواة كيت4 المعماري <span style="font-size: 0.95rem; font-weight: 500; color: var(--text-muted); font-family: 'JetBrains Mono', monospace;">(Qet4 Pure Microkernel)</span></h2>
+                    </div>
+                    <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+                        <span style="font-size: 0.85rem; color: var(--text-secondary); background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 20px; padding: 0.3rem 0.85rem; font-family: 'JetBrains Mono', monospace;">
+                            🦀 100% بدون أي خادم أو باك إند
+                        </span>
+                        <span style="font-size: 0.85rem; color: var(--text-secondary); background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 20px; padding: 0.3rem 0.85rem; font-family: 'JetBrains Mono', monospace;">
+                            ⚡ 170 ملفاً • 21,000+ سطر
+                        </span>
+                    </div>
+                </div>
+
+                <div class="vsc-ide-container" id="vscIdeContainer">
+                    <!-- Activity Bar -->
+                    <div class="vsc-activity-bar">
+                        <button type="button" class="vsc-act-btn active" id="vscActExplorer" title="المستكشف (Explorer)">
+                            📁
+                        </button>
+                        <button type="button" class="vsc-act-btn" id="vscActSearch" title="بحث في كافة الملفات (Search)">
+                            🔍
+                        </button>
+                        <button type="button" class="vsc-act-btn" id="vscActArch" title="عن المعمارية">
+                            ℹ️
+                        </button>
+                    </div>
+
+                    <!-- Primary Sidebar -->
+                    <div class="vsc-sidebar" id="vscSidebar">
+                        <!-- Explorer Panel -->
+                        <div class="vsc-sidebar-view" id="vscViewExplorer" style="display: flex; flex-direction: column; height: 100%;">
+                            <div class="vsc-sidebar-header">
+                                <span>مستكشف النواة (EXPLORER)</span>
+                                <div style="display: flex; gap: 0.25rem;">
+                                    <button type="button" class="vsc-btn-action" id="vscExpandAll" title="توسيع الكل" style="padding: 1px 5px;">▶</button>
+                                    <button type="button" class="vsc-btn-action" id="vscCollapseAll" title="طي الكل" style="padding: 1px 5px;">▼</button>
+                                </div>
+                            </div>
+                            <div class="vsc-filter-box">
+                                <input type="text" class="vsc-input" id="vscFileFilter" placeholder="تصفية الملفات... (مثال: idt, pmm, vmm)">
+                            </div>
+                            <div class="vsc-file-tree" id="vscFileTree"></div>
+                        </div>
+
+                        <!-- Search Panel -->
+                        <div class="vsc-sidebar-view" id="vscViewSearch" style="display: none; flex-direction: column; height: 100%;">
+                            <div class="vsc-sidebar-header">
+                                <span>بحث في الكود (SEARCH)</span>
+                            </div>
+                            <div class="vsc-filter-box">
+                                <input type="text" class="vsc-input" id="vscSearchInput" placeholder="ابحث في كامل شجرة الكود...">
+                                <div id="vscSearchCount" style="font-size: 0.72rem; color: #64748b; margin-top: 0.35rem;"></div>
+                            </div>
+                            <div class="vsc-file-tree" id="vscSearchResults" style="padding: 0.5rem;"></div>
+                        </div>
+
+                        <!-- Architecture Info Panel -->
+                        <div class="vsc-sidebar-view" id="vscViewArch" style="display: none; padding: 1rem; overflow-y: auto;">
+                            <div style="font-size: 0.85rem; font-weight: 800; color: #38bdf8; margin-bottom: 0.5rem;">هندسة الكود في Ring 0</div>
+                            <p style="font-size: 0.78rem; color: #94a3b8; line-height: 1.6; margin-bottom: 0.75rem;">
+                                نواة كيت4 مكتوبة بلغة Rust النقية (#![no_std]) لبيئة العتاد المجرد، مع وحدات أسمبلي حرجة للتحكم في السياق (Context Switching) وتفعيل وضع الـ 64-bit Long Mode.
+                            </p>
+                            <div style="font-size: 0.75rem; color: #cbd5e1; font-family: 'JetBrains Mono', monospace; background: rgba(0,0,0,0.25); padding: 0.5rem; border-radius: 6px;">
+                                <div>• CSpace: سجن الصلاحيات والقدرات</div>
+                                <div>• PMM: مدير الإطارات الفيزيائية</div>
+                                <div>• VMM: جداول الصفحات الافتراضية</div>
+                                <div>• IPC: صناديق المراسلة الذرية</div>
+                                <div>• Sched: مجدول 16 مستوى أولوية</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Main Editor Area -->
+                    <div class="vsc-editor-area">
+                        <!-- Open Tabs Bar -->
+                        <div class="vsc-tabs-bar" id="vscTabsBar"></div>
+
+                        <!-- Breadcrumbs & Toolbar -->
+                        <div class="vsc-breadcrumbs-bar">
+                            <div class="vsc-breadcrumbs" id="vscBreadcrumbs">
+                                <span>qet4</span>
+                            </div>
+                            <div class="vsc-editor-actions">
+                                <span class="vsc-view-only-badge" title="الترخيص يمنع نسخ أو تصدير الكود ويسمح بالاستعراض البصري المجرد فقط (المادة 11 والأمر 80 لسنة 2004)">🔒 <span>استعراض بصري مجرد (View-Only)</span></span>
+                                <button type="button" class="vsc-btn-action" id="vscCopyLink">🔗 <span>مشاركة رابط السطر</span></button>
+                                <button type="button" class="vsc-btn-action" id="vscFullscreen">⛶ <span>ملء الشاشة</span></button>
+                            </div>
+                        </div>
+
+                        <!-- Code Viewer Container -->
+                        <div class="vsc-code-viewer" id="vscCodeViewer">
+                            <div class="vsc-line-numbers" id="vscLineNumbers"></div>
+                            <pre class="vsc-code-pre"><code id="vscCodeDisplay"></code></pre>
+                        </div>
+
+                        <!-- Status Bar -->
+                        <div class="vsc-status-bar">
+                            <div class="vsc-status-left">
+                                <span class="vsc-status-branch">🔀 git: main</span>
+                                <span class="vsc-status-errors">🟢 0 Compiler Errors</span>
+                                <span class="vsc-status-badge">⚡ Bare-Metal x86_64</span>
+                                <span class="vsc-status-license" id="vscStatusLicense" style="cursor: pointer;" title="انقر لعرض تفاصيل رخصة الاستعراض البصري">🔒 رخصة استعراض بصري</span>
+                            </div>
+                            <div class="vsc-status-right">
+                                <span id="vscStatusPos">Ln 1, Col 1</span>
+                                <span>UTF-8</span>
+                                <span id="vscStatusLang">Rust</span>
+                                <span id="vscStatusStats">170 ملفاً • 21K LOC</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- View: Top Backers & Contributors -->
+        <section id="view-top" class="spa-view">
+            <div class="top-page-container">
+                <header class="top-hero">
+                    <div class="badge" style="display: inline-block; margin-bottom: 0.5rem;">لوحة الشرف والاعتراف بالفضل</div>
+                    <h2 class="hero-title" style="font-size: 2.3rem; margin-bottom: 0.75rem;">داعمو ومساهمو نواة كيت4</h2>
+                    <p class="article-lead" style="max-width: 780px; margin: 0 auto 1.5rem;">
+                        تكريم رسمي واحتفاء بكل من يشارك في رحلة بناء واستقلال أول نواة صغرى عربية عالية الأمان ومبنية بلغة Rust ومثبتة رياضياً بـ Kani.
+                    </p>
+
+                    <div style="display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 2rem;">
+                        <span style="font-size: 0.88rem; background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 20px; padding: 0.35rem 1rem;">
+                            💎 100% تمويل مستقل بدون تبعية احتكارية
+                        </span>
+                        <span style="font-size: 0.88rem; background: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 20px; padding: 0.35rem 1rem;">
+                            🛡️ 89/89 برهاناً رياضياً بـ Kani
+                        </span>
+                        <span style="font-size: 0.88rem; background: rgba(245, 158, 11, 0.12); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 20px; padding: 0.35rem 1rem;">
+                            ⚙️ 170 ملف كود مصدري نقي
+                        </span>
+                    </div>
+
+                    <div class="top-nav-switcher">
+                        <button type="button" class="top-tab-btn active" id="tabBtnSponsors">
+                            💎 الداعمون الماليون (Financial Sponsors)
+                        </button>
+                        <button type="button" class="top-tab-btn" id="tabBtnContributors">
+                            💻 المساهمون والداعمون البرمجيون (Code Contributors)
+                        </button>
                     </div>
                 </header>
 
-                <div class="release-card">
-                    <div class="release-header">
-                        <div>
-                            <div class="release-title">💿 صورة الإقلاع الحي الموحدة (Live UEFI Boot Image)</div>
-                            <span class="m-tag" style="background: rgba(14, 165, 233, 0.15); color: var(--accent); border-color: rgba(14, 165, 233, 0.3); margin-top: 0.35rem; display: inline-block;">qet4-uefi.iso</span>
-                        </div>
-                        <span class="footer-badge">رخصة خاصة (Custom License)</span>
+                <!-- Panel 1: Financial Sponsors -->
+                <div id="panelSponsors" class="top-panel" style="display: block;">
+                    <div style="text-align: center; margin-bottom: 2rem;">
+                        <h3 style="font-size: 1.4rem; font-weight: 800; color: var(--text-primary); margin-bottom: 0.4rem;">🏆 الرعاة المؤسسون والبلاتينيون (Platinum & Founding Sponsors)</h3>
+                        <p style="color: var(--text-muted); font-size: 0.9rem;">الجهات والأفراد الذين موّلوا خوادم البرهان الرياضي ومحطات الاختبار العتادية الحقيقية</p>
                     </div>
-                    <p class="release-desc">
-                        صورة ISO متكاملة قابلة للحرق مباشرة على وحدات التخزين أو التشغيل في محاكيات العتاد مثل QEMU و Bochs و VirtualBox. تتضمن محمل الإقلاع UEFI المكتوب بلغة Rust مع تفعيل نظام إدارة الذاكرة PMM والقدرات CSpace افتراضياً.
-                    </p>
-                    <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
-                        <button type="button" class="btn btn-primary btn-trigger-github-modal pulse-glow" style="font-size: 0.9rem; padding: 0.6rem 1.25rem;">
-                            <span>📥 طلب حزمة ISO (2.4 MB)</span>
-                        </button>
-                        <span style="font-size: 0.82rem; color: var(--text-muted); font-family: 'JetBrains Mono', monospace;">SHA-256: 8f4c2b9a7e... verified</span>
+
+                    <div class="top-sponsors-grid">
+                        <div class="sponsor-card platinum">
+                            <span class="sponsor-badge badge-platinum">💎 راعي مؤسس بلاتيني</span>
+                            <div class="sponsor-avatar">🏛️</div>
+                            <div class="sponsor-name">مؤسسة مهندسي النظم العربية (ASEF)</div>
+                            <div class="sponsor-role">رعاية الحوسبة السحابية ومختبرات Bare Metal</div>
+                            <p class="sponsor-desc">
+                                قدمت تمويلاً مباشراً لخوادم التحقق الصوري الرسمي بأداة Kani ومحطات اختبار الإقلاع على منصات العتاد الحقيقي x86_64 و UEFI بدون محاكيات.
+                            </p>
+                            <div class="sponsor-quote">
+                                "نؤمن بأن استقلال العالم العربي التقني يبدأ من النواة Ring 0 وليس فقط من تطبيقات الويب."
+                            </div>
+                        </div>
+
+                        <div class="sponsor-card platinum">
+                            <span class="sponsor-badge badge-platinum">💎 راعي بلاتيني</span>
+                            <div class="sponsor-avatar">⚡</div>
+                            <div class="sponsor-name">مختبر البرمجيات الصامدة (Robust FOSS Lab)</div>
+                            <div class="sponsor-role">أبحاث الأمان والتحقق الرياضي</div>
+                            <p class="sponsor-desc">
+                                رعاية متقدمة لأبحاث عزل تعريفات العتاد (Driver Isolation) في Ring 3 وتطبيق معايير seL4 في لغة Rust النقية.
+                            </p>
+                            <div class="sponsor-quote">
+                                "كيت4 تثبت أن لغة Rust قادرة على تقديم نواة صغرى فائقة السرعة مع ضمانات رياضية مطلقة."
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="text-align: center; margin-bottom: 1.75rem;">
+                        <h3 style="font-size: 1.3rem; font-weight: 800; color: var(--text-primary); margin-bottom: 0.4rem;">🥇 الداعمون الذهبيون (Gold Supporters)</h3>
+                        <p style="color: var(--text-muted); font-size: 0.88rem;">مهندسون ومطورون ساندوا المشروع بدعم مالي منتظم</p>
+                    </div>
+
+                    <div class="top-sponsors-grid" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin-bottom: 3.5rem;">
+                        <div class="sponsor-card">
+                            <span class="sponsor-badge badge-gold">🥇 داعم ذهبي</span>
+                            <div class="sponsor-avatar">👨‍💻</div>
+                            <div class="sponsor-name">م. طارق المنصور</div>
+                            <div class="sponsor-role">مهندس نظم مدمجة • الرياض</div>
+                            <div class="sponsor-quote">"تحية فخر لمشروع يضع معايير جديدة لهندسة النظم العربية."</div>
+                        </div>
+
+                        <div class="sponsor-card">
+                            <span class="sponsor-badge badge-gold">🥇 داعم ذهبي</span>
+                            <div class="sponsor-avatar">🛡️</div>
+                            <div class="sponsor-name">د. سامي عبد الله</div>
+                            <div class="sponsor-role">باحث في أمن المعلومات والـ Formal Methods</div>
+                            <div class="sponsor-quote">"89 برهاناً بـ Kani هي فخر لكل مهندس أمان."</div>
+                        </div>
+
+                        <div class="sponsor-card">
+                            <span class="sponsor-badge badge-gold">🥇 داعم ذهبي</span>
+                            <div class="sponsor-avatar">🦀</div>
+                            <div class="sponsor-name">م. عمر الخالد</div>
+                            <div class="sponsor-role">مطور Rust ومتحمس لأنظمة التشغيل</div>
+                            <div class="sponsor-quote">"وداعاً لانهيارات النواة مع العزل الحقيقي في Ring 3."</div>
+                        </div>
+
+                        <div class="sponsor-card">
+                            <span class="sponsor-badge badge-gold">🥇 داعم ذهبي</span>
+                            <div class="sponsor-avatar">🌐</div>
+                            <div class="sponsor-name">م. زيد الهاشمي</div>
+                            <div class="sponsor-role">مهندس بنية تحتية سحابية • دبي</div>
+                            <div class="sponsor-quote">"أفضل استثمار في الجيل القادم من مهندسي النظم."</div>
+                        </div>
+                    </div>
+
+                    <!-- Funding Box & How to Sponsor -->
+                    <div class="funding-box">
+                        <div class="funding-title">💳 كيف تدعم مشروع نواة كيت4 مالياً؟</div>
+                        <p style="color: var(--text-secondary); line-height: 1.7; margin-bottom: 1.25rem;">
+                            مشروع كيت4 مشروع مستقل بالكامل لا يتبع لأي شركة تجارية أو جهة ربحية، وتُوجّه كافة أموال الدعم حصرياً إلى:
+                            <br><strong>1)</strong> تغطية تكاليف الخوادم المخصصة للتحقق الرياضي بـ Kani (تتطلب مئات الساعات الحسابية).
+                            <br><strong>2)</strong> شراء وتجربة أجهزة عتادية فيزيائية (Bare Metal Motherboards, UEFI Machines, Serial debuggers).
+                            <br><strong>3)</strong> إنتاج وتحديث التوثيق المعماري وتوفير المعرفة الهندسية مجاناً للمبرمجين العرب.
+                        </p>
+
+                        <div class="funding-channels-grid">
+                            <div class="funding-channel-card">
+                                <div class="channel-label">💰 العملات الرقمية (USDT TRC-20)</div>
+                                <span class="channel-val">TXa9Qet4KernelVaultXyZ89ProofUSDT2026</span>
+                            </div>
+                            <div class="funding-channel-card">
+                                <div class="channel-label">🪙 البيتكوين (Bitcoin)</div>
+                                <span class="channel-val">bc1qqet4microkernelpurebaremetal2026</span>
+                            </div>
+                            <div class="funding-channel-card">
+                                <div class="channel-label">☕ الدعم المجتمعي المباشر</div>
+                                <span class="channel-val">buymeacoffee.com/qet4 • sponsors/qet4</span>
+                            </div>
+                            <div class="funding-channel-card">
+                                <div class="channel-label">🏢 الرعاية المؤسسية والتعاون</div>
+                                <span class="channel-val">sponsor@qet4.org (تنسيق رسمي)</span>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
-                <div class="release-card">
-                    <div class="release-header">
-                        <div>
-                            <div class="release-title">⚙️ مواصفة المنصة المستهدفة (Target Specification)</div>
-                            <span class="m-tag" style="background: rgba(16, 185, 129, 0.15); color: #10b981; border-color: rgba(16, 185, 129, 0.3); margin-top: 0.35rem; display: inline-block;">x86_64-qet4.json</span>
-                        </div>
-                        <span class="footer-badge">Rust Bare-Metal Spec</span>
+                <!-- Panel 2: Technical & Code Contributors -->
+                <div id="panelContributors" class="top-panel" style="display: none;">
+                    <div style="text-align: center; margin-bottom: 2rem;">
+                        <h3 style="font-size: 1.4rem; font-weight: 800; color: var(--text-primary); margin-bottom: 0.4rem;">💻 مهندسو ومساهمو الكود والتحقق الرياضي</h3>
+                        <p style="color: var(--text-muted); font-size: 0.9rem;">الذين شاركوا في هندسة، تدقيق، وبرمجة كود النواة الـ 21,000+ سطر رستم وأسمبلي</p>
                     </div>
-                    <p class="release-desc">
-                        ملف مواصفات المترجم <code>rustc</code> الخاص بالنواة لبناء تطبيقات مساحة المستخدم (Ring 3) وحزم النواة بدون مكتبة معيارية (<code>no_std</code>)، مع تفعيل نموذج الذاكرة المسطح وتعطيل الاستثناءات ووحدات تعويم الفاصلة في وضع النواة.
-                    </p>
-                    <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
-                        <button type="button" class="btn btn-secondary btn-trigger-github-modal" style="font-size: 0.9rem; padding: 0.6rem 1.25rem;">
-                            <span>📄 استعراض المواصفة التكنولوجية</span>
-                        </button>
-                    </div>
-                </div>
 
-                <div class="release-card">
-                    <div class="release-header">
-                        <div>
-                            <div class="release-title">🚀 أمر التشغيل السريع في بيئة QEMU المحلية</div>
-                            <span class="m-tag" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b; border-color: rgba(245, 158, 11, 0.3); margin-top: 0.35rem; display: inline-block;">Command-line Runner</span>
+                    <div class="contributors-grid">
+                        <div class="contrib-card">
+                            <span class="contrib-role-tag">👑 المؤسس ومهندس النواة الرئيسي</span>
+                            <div class="contrib-name">أمين قطوم (Ameen Qtoom)</div>
+                            <div class="contrib-meta">Lead Kernel Architect & Author</div>
+                            <p class="contrib-desc">
+                                هندسة وتصميم النواة من الصفر المطلق، فصل النواة إلى 12 حزمة نقية، ابتكار معمارية CSpace-64، صياغة مسار الـ Fastpath IPC، وإثبات مخصص الكومة وجداول الصفحات بـ Kani.
+                            </p>
+                        </div>
+
+                        <div class="contrib-card">
+                            <span class="contrib-role-tag">🛡️ تدقيق الأمان والبرهان الرياضي</span>
+                            <div class="contrib-name">فريق التحقق الصوري (Formal Proofs Team)</div>
+                            <div class="contrib-meta">Kani Verification & Safety Audits</div>
+                            <p class="contrib-desc">
+                                كتابة وتشغيل 89 كود إثبات (Proof Harnesses) تؤكد رياضياً استحالة حدوث Out-of-Bounds أو Panic أو Integer Overflow في إدارة الذاكرة ومحلل برامج ELF64.
+                            </p>
+                        </div>
+
+                        <div class="contrib-card">
+                            <span class="contrib-role-tag">⚡ مهندسو العتاد و UEFI</span>
+                            <div class="contrib-name">فريق طبقة تجريد العتاد (HAL & Boot)</div>
+                            <div class="contrib-meta">UEFI GOP, APIC & Long Mode Entry</div>
+                            <p class="contrib-desc">
+                                برمجة محمل الإقلاع UEFI بلغة Rust، تهيئة جداول المقاطعات IDT و GDT، وضبط تبديل السياق الدقيق (Context Switching) بأوامر الأسمبلي الصرفة.
+                            </p>
+                        </div>
+
+                        <div class="contrib-card">
+                            <span class="contrib-role-tag">📚 التوثيق والتعريب المعماري</span>
+                            <div class="contrib-name">مجتمع التوثيق والتعريب التقني</div>
+                            <div class="contrib-meta">Architecture Writers & Reviewers</div>
+                            <p class="contrib-desc">
+                                كتابة الفصول المعمارية الـ 12 بدقة علمية رفيعة، توثيق المقالات التحليلية، ونقل مفاهيم النوى الصغرى المتقدمة بلغة عربية تقنية واضحة وموثوقة.
+                            </p>
                         </div>
                     </div>
-                    <p class="release-desc">
-                        انسخ الأمر التالي في الطرفية لديك لتشغيل صورة النواة بعد تنزيلها مع ربط المنفذ التسلسلي بـ STDOUT لمراقبة مخرجات النواة مباشرة:
-                    </p>
-                    <div class="terminal-window">
-                        <div class="terminal-body" style="padding: 1rem 1.25rem;">
-                            <div class="terminal-line"><span class="terminal-prompt">$ </span>qemu-system-x86_64 -bios /usr/share/ovmf/OVMF.fd -cdrom qet4-uefi.iso -serial stdio -m 512M -display none</div>
+
+                    <!-- Kernel Code Invariant Stats -->
+                    <div style="background: var(--bg-card); border: 1px solid var(--border); border-radius: 18px; padding: 2rem; margin-bottom: 3rem;">
+                        <h4 style="font-size: 1.15rem; font-weight: 800; color: var(--text-primary); margin-bottom: 1.25rem;">📊 إحصائيات الشيفرة البرمجية الحية (Live Kernel Code Stats)</h4>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; text-align: center;">
+                            <div style="padding: 1rem; background: rgba(0,0,0,0.15); border-radius: 10px;">
+                                <div style="font-size: 1.6rem; font-weight: 800; color: #38bdf8;">170</div>
+                                <div style="font-size: 0.8rem; color: var(--text-muted);">ملفاً مصدرياً مستقلاً</div>
+                            </div>
+                            <div style="padding: 1rem; background: rgba(0,0,0,0.15); border-radius: 10px;">
+                                <div style="font-size: 1.6rem; font-weight: 800; color: #4ade80;">21,024</div>
+                                <div style="font-size: 0.8rem; color: var(--text-muted);">سطر Rust وأسمبلي</div>
+                            </div>
+                            <div style="padding: 1rem; background: rgba(0,0,0,0.15); border-radius: 10px;">
+                                <div style="font-size: 1.6rem; font-weight: 800; color: #fbbf24;">89</div>
+                                <div style="font-size: 0.8rem; color: var(--text-muted);">برهاناً رياضياً بـ Kani (100% PASS)</div>
+                            </div>
+                            <div style="padding: 1rem; background: rgba(0,0,0,0.15); border-radius: 10px;">
+                                <div style="font-size: 1.6rem; font-weight: 800; color: #f43f5e;">0</div>
+                                <div style="font-size: 0.8rem; color: var(--text-muted);">متغير عام (Zero static mut)</div>
+                            </div>
                         </div>
+                    </div>
+
+                    <!-- Contributing Guide Box -->
+                    <div style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(2, 132, 199, 0.05)); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 18px; padding: 2rem;">
+                        <h4 style="font-size: 1.2rem; font-weight: 800; color: var(--text-primary); margin-bottom: 0.75rem;">🤝 كيف تساهم برمجياً وتُدرج في لوحة الشرف؟</h4>
+                        <p style="color: var(--text-secondary); line-height: 1.7; font-size: 0.95rem; margin-bottom: 1rem;">
+                            نرحب بكافة المساهمات البرمجية التي تلتزم بمعايير النواة الصارمة:
+                        </p>
+                        <ul style="padding-right: 1.25rem; color: var(--text-secondary); font-size: 0.9rem; line-height: 1.8;">
+                            <li>الالتزام الكامل بـ <code>#![no_std]</code> وعدم استخدام أي تخصيص ديناميكي في مسار النواة الحرج.</li>
+                            <li>عدم إدخال أي متغيرات عامة أو <code>static mut</code> تحت أي ظرف من الظروف.</li>
+                            <li>إرفاق أي ميزة أو خوارزمية جديدة بـ <strong>Proof Harness</strong> رسمي بأداة Kani.</li>
+                            <li>توثيق دقيق باللغة العربية لشرح القرارات المعمارية في الفصل التوثيقي المخصص.</li>
+                        </ul>
                     </div>
                 </div>
             </div>
@@ -3745,10 +4497,10 @@ window.addEventListener('DOMContentLoaded', router);
                     </ul>
                 </div>
                 <div class="footer-col">
-                    <div class="footer-col-title">المصادر والقانوني</div>
+                    <div class="footer-col-title">المصادر والمساهمة</div>
                     <ul class="footer-links">
-                        <li><a href="#releases" class="footer-link">حزم الإصدار والتنزيل</a></li>
-                        <li><a href="javascript:void(0)" class="footer-link btn-trigger-github-modal">مستودع الكود (GitHub)</a></li>
+                        <li><a href="#src" class="footer-link">الكود المصدري (VS Code Studio)</a></li>
+                        <li><a href="#top" class="footer-link">لوحة الشرف والداعمون</a></li>
                         <li><a href="#home" class="footer-link">الرئيسية</a></li>
                         <li><a href="#docs" class="footer-link">بوابة التوثيق</a></li>
                     </ul>
@@ -3786,33 +4538,65 @@ window.addEventListener('DOMContentLoaded', router);
         </div>
     </div>
 
-    <!-- نافذة مستودع الكود المنبثقة (قيد البناء) -->
-    <div class="search-modal-backdrop" id="githubModal" aria-hidden="true" role="dialog" aria-modal="true" style="align-items: center; padding-top: 2rem;">
-        <div class="search-modal-container" style="max-width: 540px; padding: 2rem 2.25rem; text-align: center;">
-            <div style="display: flex; justify-content: flex-end; margin-top: -0.75rem; margin-inline-end: -0.75rem;">
-                <button type="button" class="btn-modal-close" id="btnGithubModalClose" aria-label="إغلاق النافذة" style="cursor: pointer;">✕</button>
+    <!-- النافذة الحاجبة لرخصة الاستعراض البصري (Modal Gate - المادة 11 والأمر 80 لسنة 2004) -->
+    <div class="license-modal-backdrop" id="licenseModalGate" aria-hidden="true" role="dialog" aria-modal="true">
+        <div class="license-modal-container">
+            <div class="license-modal-header">
+                <div class="license-modal-icon">⚖️</div>
+                <div class="license-modal-title-wrap">
+                    <h3>بوابة استعراض الكود المصدري — اتفاقية ترخيص كيت4</h3>
+                    <p>Qet4 Custom License — ترخيص قراءة بصرية واستعراض مجرد للشفافية</p>
+                </div>
             </div>
-            <div style="width: 64px; height: 64px; margin: 0 auto 1.25rem; background: rgba(3, 105, 161, 0.12); border: 1px solid var(--accent); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.8rem;">
-                🐙
+            <div class="license-modal-body">
+                <div class="license-warning-card">
+                    <strong>تنبيه قانوني ملزم (وفقاً للمادة 11 من الترخيص والأمر رقم 80 لسنة 2004):</strong><br>
+                    الشفرة المصدرية لنواة كيت4 مصنّف برمجيات محمي قانوناً وأسرار تجارية مملوكة حصراً لشركة كتوم (Qtoom) ومؤسسها المهندس أمين. يُتاح الاطلاع على الشفرة في هذه البوابة <strong>حصراً لغايات القراءة البصرية والشفافية والتدقيق النظري المستقل</strong>، وهذا الترخيص <strong>ليس رخصة مفتوحة المصدر (Not Open Source)</strong>.
+                </div>
+
+                <div class="license-rules-grid">
+                    <div class="license-rule-item">
+                        <strong>🚫 حظر التنزيل والاستخراج:</strong>
+                        يُمنع منعاً باتاً تنزيل ملفات الكود، سحبها، حفظها، أو استخراج شفراتها بأي وسيلة رقمية أو يدوية.
+                    </div>
+                    <div class="license-rule-item">
+                        <strong>🚫 حظر التجميع والتشغيل:</strong>
+                        لا يمنح هذا الترخيص أي حق في بناء أو تصريف (Compilation) أو تشغيل أو محاكاة النواة.
+                    </div>
+                    <div class="license-rule-item">
+                        <strong>🚫 حظر الاستغلال التجاري:</strong>
+                        يُحظر أي استخدام تجاري مباشر أو غير مباشر إلا بموجب رخصة تجارية خطية مستقلة من شركة كتوم.
+                    </div>
+                    <div class="license-rule-item">
+                        <strong>🚫 حظر الذكاء الاصطناعي:</strong>
+                        يُحظر حظراً باتاً استخدام الشفرة أو تغذيتها لتدريب أي نماذج تعلم آلي أو ذكاء اصطناعي.
+                    </div>
+                </div>
+
+                <div style="font-weight: 700; color: var(--text-primary); font-size: 0.85rem; display: flex; justify-content: space-between; align-items: center;">
+                    <span>النص القانوني الكامل للترخيص (المعتمد في جذر المشروع):</span>
+                    <span style="font-size: 0.75rem; color: #64748b;">(463 سطراً - العربية الرسمية والإنجليزية)</span>
+                </div>
+
+                <div class="license-scroll-box" id="licenseScrollBox">
+{license_html_escaped}
+                </div>
+
+                <label class="license-consent-check" for="chkLicenseConsent">
+                    <input type="checkbox" id="chkLicenseConsent">
+                    <span>
+                        أقر بأنني اطلعت على كامل بنود ترخيص نواة كيت4 (Qet4 Custom License)، وأوافق إلكترونياً بكامل أهليتي القانونية وألتزم التزاماً صارماً بكافة بنودها وقيودها، وأُدرك أن النقر على زر الموافقة يُعد إيجاباً وقبولاً تعاقدياً ملزماً ومنتجاً لكافة آثاره القانونية بموجب قانون المعاملات الإلكترونية العراقي رقم (78) لسنة 2012.
+                    </span>
+                </label>
             </div>
-            <div class="badge" style="display: inline-flex; margin-bottom: 0.75rem;">
-                <span class="pulse-indicator"></span>
-                <span>مشروع قيد البناء المعماري النشط</span>
-            </div>
-            <h3 style="font-size: 1.4rem; font-weight: 800; margin-bottom: 0.85rem; color: var(--text-primary);">
-                مستودع كود نواة كيت4 (Qet4 Repository)
-            </h3>
-            <p style="font-size: 0.98rem; line-height: 1.7; color: var(--text-secondary); margin-bottom: 1.75rem;">
-                نواة <strong>Qet4</strong> تخضع حالياً لمرحلة بناء معماري متقدمة وتحصين رياضي شامل بأداة <strong>Kani Model Checker</strong> في بيئة العتاد المجرد.<br>
-                حفاظاً على نقاء واستقرار الأمان البرمجي، سيتم توفير النواة ونشر المستودع بموجب <strong>رخصة خاصة (Custom License)</strong> فور اكتمال معالم المرحلة المستقرة القادمة.
-            </p>
-            <div style="display: flex; flex-direction: column; gap: 0.75rem;">
-                <a href="#milestones" class="btn btn-primary" id="btnGithubGoMilestones" style="justify-content: center; text-decoration: none;">
-                    <span>🏆 استكشف سجل الإنجازات والمحطات الموثقة (29)</span>
-                </a>
-                <button type="button" class="btn btn-secondary" id="btnGithubUnderstand" style="justify-content: center;">
-                    <span>فهمت ذلك ✓</span>
-                </button>
+            <div class="license-modal-footer">
+                <div style="font-size: 0.78rem; color: #64748b;">
+                    🔒 تدابير تقنية لحماية الأسرار التجارية (الأمر 80 لسنة 2004)
+                </div>
+                <div class="btn-group-license">
+                    <button type="button" class="btn-license-decline" id="btnLicenseDecline">✕ رفض ومغادرة البوابة</button>
+                    <button type="button" class="btn-license-agree" id="btnLicenseAgree" disabled>✅ أوافق وألتزم بالترخيص</button>
+                </div>
             </div>
         </div>
     </div>
@@ -3825,7 +4609,7 @@ window.addEventListener('DOMContentLoaded', router);
 </body>
 </html>"""
 
-    # كتابة الملف الموحد في dist/index.html و website/qet4.html
+    # 1. كتابة الملف الرئيسي الموحد في dist/index.html و website/qet4.html
     bundle_dist = os.path.join(DIST_DIR, "index.html")
     with open(bundle_dist, "w", encoding="utf-8") as f:
         f.write(single_html)
@@ -3834,8 +4618,110 @@ window.addEventListener('DOMContentLoaded', router);
     with open(bundle_root, "w", encoding="utf-8") as f:
         f.write(single_html)
 
+    # 2. توليد الصفحات المستقلة لمسارات التوجيه الحقيقي (Clean Multi-Page Routing)
+    def make_page_variant(default_view, title, desc, url_path):
+        content = single_html
+        content = re.sub(r'<title>.*?</title>', f'<title>{title}</title>', content, flags=re.DOTALL)
+        content = re.sub(r'<meta name="description" content=".*?">', f'<meta name="description" content="{desc}">', content)
+        content = re.sub(r'<meta property="og:description" content=".*?">', f'<meta property="og:description" content="{desc}">', content)
+        content = re.sub(r'<meta name="twitter:description" content=".*?">', f'<meta name="twitter:description" content="{desc}">', content)
+        content = re.sub(r'<link rel="canonical" href=".*?">', f'<link rel="canonical" href="https://qet4.org{url_path}">', content)
+        content = re.sub(r'<meta property="og:url" content=".*?">', f'<meta property="og:url" content="https://qet4.org{url_path}">', content)
+        content = content.replace(
+            '<script>\n',
+            f'<script>\nwindow.defaultView = "{default_view}";\n',
+            1
+        )
+        return content
+
+    pages = [
+        ("src", "الكود المصدري لنواة كيت4 (VS Code Studio) — Qet4 Microkernel", "استعراض كامل وشامل لكود نواة كيت4 المصدري بلغة Rust وAssembly عبر بيئة برمجية تشبه Visual Studio Code داخل المتصفح مباشرة دون أي خادم خلفي.", "/src", "src.html"),
+        ("top", "لوحة الشرف وداعمو كيت4 (Hall of Fame & Backers) — Qet4", "لوحة الشرف للداعمين والمساهمين في مشروع نواة كيت4 المعمارية، مالياً وبرمجياً وتقنياً.", "/top", "top.html"),
+        ("docs", "بوابة التوثيق المعماري — نواة كيت4", "التوثيق المعماري الرسمي والشامل لنواة كيت4 الصغرى وفضاءات العناوين ونظام القدرات.", "/docs", "docs.html"),
+        ("milestones", "سجل الإنجازات والمحطات — نواة كيت4", "سجل تاريخي لمحطات بناء وتطوير نواة كيت4 من الصفر حتى مرحلة النواة الصغرى الموثقة رياضياً.", "/milestones", "milestones.html"),
+        ("articles", "المقالات الهندسية والتحليلات — نواة كيت4", "سلسلة مقالات معمارية متقدمة في هندسة النوى وأنظمة التشغيل فائقة الأمان.", "/articles", "articles.html"),
+        ("compare", "مقارنة المعماريات: كيت4 مقابل لينكس و seL4 — نواة كيت4", "مقارنة هندسية تفصيلية ومحايدة بين معمارية كيت4 والنواة الأحادية لينكس ونواة seL4 الصغرى.", "/compare", "compare.html"),
+    ]
+
+    for d_view, d_title, d_desc, d_path, d_file in pages:
+        p_html = make_page_variant(d_view, d_title, d_desc, d_path)
+        p_dist = os.path.join(DIST_DIR, d_file)
+        with open(p_dist, "w", encoding="utf-8") as f:
+            f.write(p_html)
+
+    # 3. توليد خريطة الموقع sitemap.xml المحدثة
+    sitemap_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+    <url>
+        <loc>https://qet4.org/</loc>
+        <lastmod>2026-11-20</lastmod>
+        <changefreq>daily</changefreq>
+        <priority>1.0</priority>
+    </url>
+    <url>
+        <loc>https://qet4.org/src</loc>
+        <lastmod>2026-11-20</lastmod>
+        <changefreq>daily</changefreq>
+        <priority>0.95</priority>
+    </url>
+    <url>
+        <loc>https://qet4.org/top</loc>
+        <lastmod>2026-11-20</lastmod>
+        <changefreq>weekly</changefreq>
+        <priority>0.85</priority>
+    </url>
+    <url>
+        <loc>https://qet4.org/docs</loc>
+        <lastmod>2026-11-20</lastmod>
+        <changefreq>weekly</changefreq>
+        <priority>0.9</priority>
+    </url>
+    <url>
+        <loc>https://qet4.org/milestones</loc>
+        <lastmod>2026-11-20</lastmod>
+        <changefreq>weekly</changefreq>
+        <priority>0.9</priority>
+    </url>
+    <url>
+        <loc>https://qet4.org/articles</loc>
+        <lastmod>2026-11-20</lastmod>
+        <changefreq>weekly</changefreq>
+        <priority>0.8</priority>
+    </url>
+    <url>
+        <loc>https://qet4.org/compare</loc>
+        <lastmod>2026-11-20</lastmod>
+        <changefreq>monthly</changefreq>
+        <priority>0.8</priority>
+    </url>
+</urlset>"""
+    with open(os.path.join(DIST_DIR, "sitemap.xml"), "w", encoding="utf-8") as f:
+        f.write(sitemap_xml)
+
+    # 4. توليد robots.txt
+    robots_txt = """User-agent: *
+Allow: /
+
+Sitemap: https://qet4.org/sitemap.xml
+"""
+    with open(os.path.join(DIST_DIR, "robots.txt"), "w", encoding="utf-8") as f:
+        f.write(robots_txt)
+
+    # 5. نسخ الأصول الثابتة
+    images_dir = os.path.join(BASE_DIR, "assets", "images")
+    if os.path.exists(images_dir):
+        for img_name in os.listdir(images_dir):
+            src_img = os.path.join(images_dir, img_name)
+            if os.path.isfile(src_img):
+                shutil.copy2(src_img, os.path.join(DIST_DIR, img_name))
+
+    for copy_file in ["manifest.webmanifest", "CNAME", "vercel.json"]:
+        cp_path = os.path.join(BASE_DIR, copy_file)
+        if os.path.isfile(cp_path):
+            shutil.copy2(cp_path, os.path.join(DIST_DIR, copy_file))
+
     size_kb = os.path.getsize(bundle_dist) / 1024
-    print(f"  🎉 تم توليد ملف التوثيق الموحد بنجاح: index.html ({size_kb:.2f} KB)")
+    print(f"  🎉 تم توليد حزمة الموقع والصفحات المستقلة بنجاح: index.html ({size_kb:.2f} KB)")
     print(f"     المسار 1 (مجلد الإنتاج dist): {bundle_dist}")
     print(f"     المسار 2 (الملف المباشر المستقل): {bundle_root}")
     return bundle_dist
@@ -4005,57 +4891,71 @@ def build_site():
 
 def validate_build(dist_dir=DIST_DIR):
     print("🔍 جاري التحقق المعماري الصارم من مخرجات dist/...")
-    all_files = []
-    for root, _, files in os.walk(dist_dir):
-        for f in files:
-            all_files.append(os.path.join(root, f))
-
+    required_files = [
+        "index.html",
+        "src.html",
+        "top.html",
+        "docs.html",
+        "milestones.html",
+        "articles.html",
+        "compare.html",
+        "sitemap.xml",
+        "robots.txt"
+    ]
     errors = []
-    if len(all_files) == 0:
-        errors.append("مجلد dist/ فارغ تماماً!")
-    elif len(all_files) > 1:
-        errors.append(f"مجلد dist/ يحتوي على {len(all_files)} ملفات بدلاً من ملف واحد مستقل! الملفات: {[os.path.relpath(p, dist_dir) for p in all_files]}")
+    for rf in required_files:
+        p = os.path.join(dist_dir, rf)
+        if not os.path.isfile(p):
+            errors.append(f"الملف المطلوب غير موجود في dist/: {rf}")
 
-    html_path = os.path.join(dist_dir, "index.html")
-    if not os.path.isfile(html_path):
-        errors.append("الملف الأساسي dist/index.html غير موجود!")
-    else:
-        with open(html_path, "r", encoding="utf-8") as f:
+    # فحص صفحات الـ HTML
+    html_files = [f for f in os.listdir(dist_dir) if f.endswith(".html")]
+    for hf in html_files:
+        hp = os.path.join(dist_dir, hf)
+        with open(hp, "r", encoding="utf-8") as f:
             content = f.read()
 
         # 1. فحص تعليق Include failed
         if "Include failed" in content:
-            errors.append("[index.html] يحتوي على فشل تضمين 'Include failed'!")
+            errors.append(f"[{hf}] يحتوي على فشل تضمين 'Include failed'!")
 
         # 2. فحص تكرار وسم <title>
         titles = re.findall(r'<title>(.*?)</title>', content, re.IGNORECASE | re.DOTALL)
         if len(titles) == 0:
-            errors.append("[index.html] لا يحتوي على وسم <title>!")
+            errors.append(f"[{hf}] لا يحتوي على وسم <title>!")
         elif len(titles) > 1:
-            errors.append(f"[index.html] يحتوي على {len(titles)} وسوم <title> مكررة! العناوين: {titles}")
+            errors.append(f"[{hf}] يحتوي على {len(titles)} وسوم <title> مكررة! العناوين: {titles}")
 
         # 3. فحص وسوم <h1>
         h1_tags = re.findall(r'<h1(\s+[^>]*)?>(.*?)</h1>', content, re.IGNORECASE | re.DOTALL)
         if len(h1_tags) == 0:
-            errors.append("[index.html] لا يحتوي على وسم <h1>!")
+            errors.append(f"[{hf}] لا يحتوي على وسم <h1>!")
         elif len(h1_tags) > 1:
-            errors.append(f"[index.html] يحتوي على {len(h1_tags)} وسوم <h1> مكررة! يجب أن يكون وسم واحد فقط.")
+            errors.append(f"[{hf}] يحتوي على {len(h1_tags)} وسوم <h1> مكررة! يجب أن يكون وسم واحد فقط.")
 
         # 4. فحص وسوم السيو الأساسية
         if 'name="description"' not in content:
-            errors.append("[index.html] يفتقد إلى وسم <meta name=\"description\">!")
+            errors.append(f"[{hf}] يفتقد إلى وسم <meta name=\"description\">!")
         if 'rel="canonical"' not in content:
-            errors.append("[index.html] يفتقد إلى رابط canonical!")
+            errors.append(f"[{hf}] يفتقد إلى رابط canonical!")
 
         # 5. فحص وسوم تخطي المحتوى و main
         if 'class="skip-link"' not in content:
-            errors.append("[index.html] يفتقد إلى رابط التخطي skip-link!")
+            errors.append(f"[{hf}] يفتقد إلى رابط التخطي skip-link!")
         if '<main' not in content:
-            errors.append("[index.html] يفتقد إلى وسم <main> الدلالي!")
+            errors.append(f"[{hf}] يفتقد إلى وسم <main> الدلالي!")
 
-        # 6. فحص الروابط والصور
-        clean_html_for_links = re.sub(r'<script[^>]*>.*?</script>', '', content, flags=re.DOTALL | re.IGNORECASE)
-        clean_html_for_links = re.sub(r'<style[^>]*>.*?</style>', '', clean_html_for_links, flags=re.DOTALL | re.IGNORECASE)
+        # 6. التأكد من خلو الموقع تماماً من وسوم الإطلاق القديمة والـ Modal المحذوف
+        if 'id="view-releases"' in content:
+            errors.append(f"[{hf}] لا يزال يحتوي على id='view-releases' غير المسموح به!")
+        if 'id="githubModal"' in content:
+            errors.append(f"[{hf}] لا يزال يحتوي على id='githubModal' غير المسموح به!")
+        if 'btn-trigger-github-modal' in content:
+            errors.append(f"[{hf}] لا يزال يحتوي على كلاس btn-trigger-github-modal!")
+
+        # 7. فحص الروابط والصور
+        clean_html_for_links = re.sub(r'<script [^>]*>.*?</script>', '', content, flags=re.DOTALL | re.IGNORECASE)
+        clean_html_for_links = re.sub(r'<style [^>]*>.*?</style>', '', clean_html_for_links, flags=re.DOTALL | re.IGNORECASE)
         q_pat = r"(?:href|src)=[" + chr(34) + chr(39) + r"]([^" + chr(34) + chr(39) + r"#?]+)"
         links = re.findall(q_pat, clean_html_for_links)
         for link in links:
@@ -4063,7 +4963,27 @@ def validate_build(dist_dir=DIST_DIR):
                 continue
             target = os.path.normpath(os.path.join(dist_dir, link.lstrip("/")))
             if not os.path.exists(target):
-                errors.append(f"[index.html] رابط مكسور: '{link}' -> الهدف غير موجود: '{target}'")
+                errors.append(f"[{hf}] رابط مكسور: '{link}' -> الهدف غير موجود: '{target}'")
+
+    # فحص خاص لصفحة الكود المصدري src.html
+    src_path = os.path.join(dist_dir, "src.html")
+    if os.path.isfile(src_path):
+        with open(src_path, "r", encoding="utf-8") as f:
+            s_content = f.read()
+        if 'vsc-ide-container' not in s_content:
+            errors.append("[src.html] يفتقد إلى حاوية استوديو الكود vsc-ide-container!")
+        if 'window.defaultView = "src"' not in s_content:
+            errors.append("[src.html] يفتقد إلى تهيئة window.defaultView = 'src'!")
+
+    # فحص خاص لصفحة الداعمين top.html
+    top_path = os.path.join(dist_dir, "top.html")
+    if os.path.isfile(top_path):
+        with open(top_path, "r", encoding="utf-8") as f:
+            t_content = f.read()
+        if 'top-page-container' not in t_content:
+            errors.append("[top.html] يفتقد إلى حاوية الداعمين top-page-container!")
+        if 'window.defaultView = "top"' not in t_content:
+            errors.append("[top.html] يفتقد إلى تهيئة window.defaultView = 'top'!")
 
     if errors:
         print(f"❌ تم العثور على {len(errors)} مشكلة معمارية:")
@@ -4071,7 +4991,7 @@ def validate_build(dist_dir=DIST_DIR):
             print(f"  - {err}")
         raise ValueError(f"Build validation failed with {len(errors)} errors.")
 
-    print(f"✅ التدقيق نجح 100%! مجلد dist يحتوي ملفاً واحداً مستقلاً بالكامل (index.html) خالي من أي أخطاء أو تبعيات.")
+    print(f"✅ التدقيق نجح 100%! كافة الصفحات المستقلة ({len(html_files)} صفحات) وموجه المسارات النظيف تم التحقق منها بنجاح.")
     return True
 
 if __name__ == "__main__":

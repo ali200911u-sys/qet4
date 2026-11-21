@@ -4,6 +4,30 @@
   "trailingSlash": false,
   "rewrites": [
     {
+      "source": "/src",
+      "destination": "/src.html"
+    },
+    {
+      "source": "/top",
+      "destination": "/top.html"
+    },
+    {
+      "source": "/docs",
+      "destination": "/docs.html"
+    },
+    {
+      "source": "/milestones",
+      "destination": "/milestones.html"
+    },
+    {
+      "source": "/articles",
+      "destination": "/articles.html"
+    },
+    {
+      "source": "/compare",
+      "destination": "/compare.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

@@ -235,15 +235,24 @@ class TestSiteIntegrity(unittest.TestCase):
         self.assertTrue(passed, "Build validation failed on dist output!")
 
     def test_single_file_bundle(self):
-        """Ensures dist/index.html and website/qet4.html are fully bundled, self-contained, and valid"""
+        """Ensures dist/index.html, dedicated pages, and website/qet4.html are fully bundled and valid"""
         bundle_dist = os.path.join(build.DIST_DIR, "index.html")
         bundle_root = os.path.join(build.BASE_DIR, "qet4.html")
         self.assertTrue(os.path.isfile(bundle_dist), "dist/index.html must exist!")
         self.assertTrue(os.path.isfile(bundle_root), "website/qet4.html must exist!")
 
-        # Enforce that dist/ contains strictly 1 single file!
-        dist_files = [f for _, _, files in os.walk(build.DIST_DIR) for f in files]
-        self.assertEqual(len(dist_files), 1, f"dist must contain strictly 1 file, found: {dist_files}")
+        # Dedicated pages for clean routing
+        src_page = os.path.join(build.DIST_DIR, "src.html")
+        top_page = os.path.join(build.DIST_DIR, "top.html")
+        docs_page = os.path.join(build.DIST_DIR, "docs.html")
+        ms_page = os.path.join(build.DIST_DIR, "milestones.html")
+        sitemap_file = os.path.join(build.DIST_DIR, "sitemap.xml")
+
+        self.assertTrue(os.path.isfile(src_page), "dist/src.html must exist!")
+        self.assertTrue(os.path.isfile(top_page), "dist/top.html must exist!")
+        self.assertTrue(os.path.isfile(docs_page), "dist/docs.html must exist!")
+        self.assertTrue(os.path.isfile(ms_page), "dist/milestones.html must exist!")
+        self.assertTrue(os.path.isfile(sitemap_file), "dist/sitemap.xml must exist!")
 
         size_kb = os.path.getsize(bundle_dist) / 1024
         self.assertGreater(size_kb, 500, f"index.html size ({size_kb:.2f} KB) is suspiciously small!")
@@ -256,7 +265,11 @@ class TestSiteIntegrity(unittest.TestCase):
         self.assertIn('id="view-docs-hub"', content)
         self.assertIn('id="view-doc-single"', content)
         self.assertIn('id="view-milestones"', content)
-        self.assertIn('id="view-releases"', content)
+        self.assertIn('id="view-src"', content)
+        self.assertIn('id="view-top"', content)
+        self.assertNotIn('id="view-releases"', content)
+        self.assertNotIn('btn-trigger-github-modal', content)
+        self.assertNotIn('id="githubModal"', content)
         self.assertIn('id="view-articles"', content)
         self.assertIn('id="view-article-single"', content)
         self.assertIn('id="view-compare"', content)
@@ -281,7 +294,30 @@ class TestSiteIntegrity(unittest.TestCase):
         self.assertIn('const MILESTONES_DATA =', content)
         self.assertIn('const ARTICLES_DATA =', content)
         self.assertIn('const SEARCH_DATA =', content)
+        self.assertIn('const ENCRYPTED_KERNEL_PAYLOAD =', content)
+        self.assertIn('decryptKernelPayload()', content)
+        self.assertIn('let KERNEL_SOURCE_FILES = null;', content)
+        self.assertNotIn('vscCopyCode', content)
+        self.assertIn('user-select: none !important', content)
+        self.assertIn('id="licenseModalGate"', content)
+        self.assertIn('id="chkLicenseConsent"', content)
+        self.assertIn('id="btnLicenseAgree"', content)
+        self.assertIn('الأمر رقم 80 لسنة 2004', content)
         self.assertIn('function router()', content)
+        self.assertIn('initVSCodeIDE()', content)
+        self.assertIn('initTopTabs()', content)
+
+        # Verify src.html
+        with open(src_page, "r", encoding="utf-8") as f:
+            src_content = f.read()
+        self.assertIn('window.defaultView = "src"', src_content)
+        self.assertIn('vsc-ide-container', src_content)
+
+        # Verify top.html
+        with open(top_page, "r", encoding="utf-8") as f:
+            top_content = f.read()
+        self.assertIn('window.defaultView = "top"', top_content)
+        self.assertIn('top-page-container', top_content)
 
 
 if __name__ == "__main__":
