@@ -9,135 +9,384 @@
 //!
 //! الواجهة الوحيدة: `init()` يُستدعى عبر `interrupts::init()`.
 
-use x86_64::structures::idt::{InterruptDescriptorTable, InterruptStackFrame, PageFaultErrorCode};
-use lazy_static::lazy_static;
 use crate::hal::{TextOutput, Color};
-use super::VgaTextOutput;
+use crate::platform::EarlyConsole as VgaTextOutput;
 
 /// Vector numbers بعد PIC remap
-const TIMER_VECTOR:    u8 = 0x20; // IRQ0
-const KEYBOARD_VECTOR: u8 = 0x21; // IRQ1
-const IRQ2_VECTOR:     u8 = 0x22;
-const IRQ3_VECTOR:     u8 = 0x23;
-const IRQ4_VECTOR:     u8 = 0x24;
-const IRQ5_VECTOR:     u8 = 0x25;
-const IRQ6_VECTOR:     u8 = 0x26;
-const IRQ7_VECTOR:     u8 = 0x27;
-const IRQ8_VECTOR:     u8 = 0x28;
-const IRQ9_VECTOR:     u8 = 0x29;
-const IRQ10_VECTOR:    u8 = 0x2A;
-const IRQ11_VECTOR:    u8 = 0x2B;
-const IRQ12_VECTOR:    u8 = 0x2C;
-const IRQ13_VECTOR:    u8 = 0x2D;
-const IRQ14_VECTOR:    u8 = 0x2E;
-const IRQ15_VECTOR:    u8 = 0x2F;
+const TIMER_VECTOR:    usize = 0x20; // IRQ0
+const KEYBOARD_VECTOR: usize = 0x21; // IRQ1
 
-lazy_static! {
-    static ref IDT: InterruptDescriptorTable = {
-        let mut idt = InterruptDescriptorTable::new();
-        idt.breakpoint.set_handler_fn(breakpoint_handler);
+/// عنوان افتراضي محلي لإطار المقاطعة العتادي (صفر تبعيات خارجية)
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+struct VirtAddr(u64);
 
-        // IST1 = #DF — يضمن مكدس منفصل عند kernel stack overflow
-        unsafe { idt.double_fault.set_handler_fn(double_fault_handler)
-            .set_stack_index(0); }  // IST1
+impl VirtAddr {
+    #[inline(always)]
+    const fn as_u64(self) -> u64 { self.0 }
+}
 
-        // IST2 = NMI — يضمن مكدس نظيف عند NMI داخل window sysret/syscall_entry
-        unsafe { idt.non_maskable_interrupt.set_handler_fn(nmi_handler)
-            .set_stack_index(1); }  // IST2
+/// واصف مقطع 16-بت مطابق لـ CS/SS في إطار المقاطعة العتادي
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+struct SegmentSelector(u16);
 
-        // P184-fix: تسجيل معالج Machine Check (#MC, Vector 18) على IST3 (MC_STACK).
-        // بدون هذا: خطأ ECC غير قابل للتصحيح → IDT[18] فارغ → #DF → Triple Fault مباغت
-        // دون أي سجل تشخيصي. MC_STACK محجوز في TSS.ist3 لكنه معطّل بغياب البوابة هنا.
-        unsafe { idt.machine_check.set_handler_fn(machine_check_handler)
-            .set_stack_index(2); }  // IST3 = MC_STACK
+/// مسجّل الأعلام 64-بت في إطار المقاطعة العتادي
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+struct RFlags(u64);
 
-        idt.general_protection_fault.set_handler_fn(gpf_handler);
-        idt.page_fault.set_handler_fn(page_fault_handler);
+impl RFlags {
+    #[inline(always)]
+    const fn bits(self) -> u64 { self.0 }
+}
 
-        // P65-fix: تسجيل معالجات الاستثناءات المعمارية الغائبة
-        // بدونها: أي خطأ حسابي/تعليمة غير صالحة في Ring 3 يتصاعد إلى #DF → تجميد النظام
-        idt.divide_error.set_handler_fn(divide_error_handler);             // #DE Vector 0
-        idt.overflow.set_handler_fn(overflow_handler);                     // #OF Vector 4
-        idt.bound_range_exceeded.set_handler_fn(bound_range_handler);      // #BR Vector 5
-        idt.invalid_opcode.set_handler_fn(invalid_opcode_handler);         // #UD Vector 6
-        idt.device_not_available.set_handler_fn(device_not_avail_handler); // #NM Vector 7
-        idt.x87_floating_point.set_handler_fn(x87_fp_handler);            // #MF Vector 16
-        idt.simd_floating_point.set_handler_fn(simd_fp_handler);           // #XM Vector 19
+/// إطار المكدس الذي يدفعه المعالج تلقائياً عند دخول المقاطعة أو الاستثناء (40 بايت)
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct InterruptStackFrame {
+    instruction_pointer: VirtAddr,
+    code_segment:        SegmentSelector,
+    _reserved1:          [u8; 6],
+    cpu_flags:           RFlags,
+    stack_pointer:       VirtAddr,
+    stack_segment:       SegmentSelector,
+    _reserved2:          [u8; 6],
+}
 
-        // Timer IRQ0
+/// بتات رمز الخطأ في استثناء #PF (Intel Vol. 3A §4.7)
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PageFaultErrorCode(u64);
+
+impl PageFaultErrorCode {
+    const PROTECTION_VIOLATION: Self = Self(1 << 0);
+    const CAUSED_BY_WRITE:      Self = Self(1 << 1);
+
+    #[inline(always)]
+    const fn bits(self) -> u64 { self.0 }
+
+    #[inline(always)]
+    const fn contains(self, flag: Self) -> bool { (self.0 & flag.0) == flag.0 }
+}
+
+/// مدخل بوابة 64-بت واحد في جدول IDT (16 بايت)
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct IdtEntry {
+    offset_low: u16,
+    selector:   u16,
+    ist:        u8,
+    type_attr:  u8,
+    offset_mid: u16,
+    offset_hi:  u32,
+    reserved:   u32,
+}
+
+impl IdtEntry {
+    const fn missing() -> Self {
+        Self {
+            offset_low: 0,
+            selector:   0,
+            ist:        0,
+            type_attr:  0,
+            offset_mid: 0,
+            offset_hi:  0,
+            reserved:   0,
+        }
+    }
+
+    /// بوابة مقاطعة 64-بت: Present=1 (bit 7), DPL=0, Type=0xE Interrupt Gate (تعطّل IF تلقائياً)
+    #[inline]
+    fn set_handler_addr(&mut self, addr: u64) -> &mut Self {
+        self.offset_low = addr as u16;
+        self.selector   = super::gdt::KERNEL_CS;
+        self.ist        = 0;
+        self.type_attr  = 0x8E;
+        self.offset_mid = (addr >> 16) as u16;
+        self.offset_hi  = (addr >> 32) as u32;
+        self.reserved   = 0;
+        self
+    }
+
+    /// ربط البوابة بمكدس طوارئ IST (0-indexed: 0→IST1 .. 6→IST7 في TSS)
+    #[inline]
+    fn set_stack_index(&mut self, index: u8) -> &mut Self {
+        assert!(index < 7, "IDT IST index out of range 0..7");
+        self.ist = index + 1;
+        self
+    }
+}
+
+#[repr(C, align(16))]
+struct IdtTable([IdtEntry; 256]);
+
+impl IdtTable {
+    const fn empty() -> Self {
+        Self([IdtEntry::missing(); 256])
+    }
+
+    #[inline]
+    fn set_vec(&mut self, vec: usize, addr: u64) -> &mut IdtEntry {
+        self.0[vec].set_handler_addr(addr)
+    }
+
+    #[inline]
+    fn load(&self) {
+        #[repr(C, packed)]
+        struct IdtDescriptor {
+            limit: u16,
+            base:  u64,
+        }
+        let desc = IdtDescriptor {
+            limit: (core::mem::size_of::<Self>() - 1) as u16,
+            base:  self.0.as_ptr() as u64,
+        };
+        // Safety: جدول IDT ثابت العمر في قطاع البيانات الساكن ومملوء بالكامل قبل الاستدعاء.
         unsafe {
-            idt[TIMER_VECTOR].set_handler_addr(
-                x86_64::VirtAddr::new(timer_entry_asm as *const () as u64)
+            core::arch::asm!(
+                "lidt [{}]",
+                in(reg) &desc,
+                options(readonly, nostack, preserves_flags)
             );
         }
+    }
+}
 
-        // ⑤ IRQ1-15 — hardware IRQ dispatch handlers
-        unsafe {
-            idt[KEYBOARD_VECTOR].set_handler_addr(x86_64::VirtAddr::new(irq1_entry as *const () as u64));
-            idt[IRQ2_VECTOR ].set_handler_addr(x86_64::VirtAddr::new(irq2_entry as *const () as u64));
-            idt[IRQ3_VECTOR ].set_handler_addr(x86_64::VirtAddr::new(irq3_entry as *const () as u64));
-            idt[IRQ4_VECTOR ].set_handler_addr(x86_64::VirtAddr::new(irq4_entry as *const () as u64));
-            idt[IRQ5_VECTOR ].set_handler_addr(x86_64::VirtAddr::new(irq5_entry as *const () as u64));
-            idt[IRQ6_VECTOR ].set_handler_addr(x86_64::VirtAddr::new(irq6_entry as *const () as u64));
-            idt[IRQ7_VECTOR ].set_handler_addr(x86_64::VirtAddr::new(irq7_entry as *const () as u64));
-            idt[IRQ8_VECTOR ].set_handler_addr(x86_64::VirtAddr::new(irq8_entry as *const () as u64));
-            idt[IRQ9_VECTOR ].set_handler_addr(x86_64::VirtAddr::new(irq9_entry as *const () as u64));
-            idt[IRQ10_VECTOR].set_handler_addr(x86_64::VirtAddr::new(irq10_entry as *const () as u64));
-            idt[IRQ11_VECTOR].set_handler_addr(x86_64::VirtAddr::new(irq11_entry as *const () as u64));
-            idt[IRQ12_VECTOR].set_handler_addr(x86_64::VirtAddr::new(irq12_entry as *const () as u64));
-            idt[IRQ13_VECTOR].set_handler_addr(x86_64::VirtAddr::new(irq13_entry as *const () as u64));
-            idt[IRQ14_VECTOR].set_handler_addr(x86_64::VirtAddr::new(irq14_entry as *const () as u64));
-            idt[IRQ15_VECTOR].set_handler_addr(x86_64::VirtAddr::new(irq15_entry as *const () as u64));
-        }
+const _: () = {
+    assert!(core::mem::size_of::<InterruptStackFrame>() == 40);
+    assert!(core::mem::size_of::<IdtEntry>() == 16);
+    assert!(core::mem::size_of::<IdtTable>() == 4096);
+};
 
-        // ⑯ IPI handlers
-        unsafe {
-            idt[0xFD].set_handler_addr(x86_64::VirtAddr::new(ipi_tlb_entry as *const () as u64));
-            idt[0xFE].set_handler_addr(x86_64::VirtAddr::new(ipi_sched_entry as *const () as u64));
-            // P77-fix: معالج المقاطعات الكاذبة (Spurious Interrupt Vector)
-            // يُضبط SVR في LAPIC على Vector 0xFF — يجب تسجيل بوابة صريحة وإلا #GP عند حدوث Spurious
-            // تنبيه: وفق مواصفات Intel APIC (§10.9): لا يُرسل EOI أبداً لهذا الـ Vector!
-            idt[0xFF].set_handler_fn(spurious_interrupt_handler);
-        }
+static IDT: crate::sync::SyncCell<IdtTable> = crate::sync::SyncCell::new(IdtTable::empty());
+static IDT_READY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static IDT_INIT_LOCK: crate::sync::SpinlockIrq<()> = crate::sync::SpinlockIrq::new(());
 
-        // ⑰ MSI vectors 0x30..0x3F — NVMe و PCI MSI-X
-        // بدون هذه البوابات: Vector فارغ + مقاطعة = Triple Fault فوري!
-        unsafe {
-            idt[0x30].set_handler_addr(x86_64::VirtAddr::new(msi0_entry as *const () as u64));
-            idt[0x31].set_handler_addr(x86_64::VirtAddr::new(msi1_entry as *const () as u64));
-            idt[0x32].set_handler_addr(x86_64::VirtAddr::new(msi2_entry as *const () as u64));
-            idt[0x33].set_handler_addr(x86_64::VirtAddr::new(msi3_entry as *const () as u64));
-            idt[0x34].set_handler_addr(x86_64::VirtAddr::new(msi4_entry as *const () as u64));
-            idt[0x35].set_handler_addr(x86_64::VirtAddr::new(msi5_entry as *const () as u64));
-            idt[0x36].set_handler_addr(x86_64::VirtAddr::new(msi6_entry as *const () as u64));
-            idt[0x37].set_handler_addr(x86_64::VirtAddr::new(msi7_entry as *const () as u64));
-            idt[0x38].set_handler_addr(x86_64::VirtAddr::new(msi8_entry as *const () as u64));
-            idt[0x39].set_handler_addr(x86_64::VirtAddr::new(msi9_entry as *const () as u64));
-            idt[0x3A].set_handler_addr(x86_64::VirtAddr::new(msi10_entry as *const () as u64));
-            idt[0x3B].set_handler_addr(x86_64::VirtAddr::new(msi11_entry as *const () as u64));
-            idt[0x3C].set_handler_addr(x86_64::VirtAddr::new(msi12_entry as *const () as u64));
-            idt[0x3D].set_handler_addr(x86_64::VirtAddr::new(msi13_entry as *const () as u64));
-            idt[0x3E].set_handler_addr(x86_64::VirtAddr::new(msi14_entry as *const () as u64));
-            idt[0x3F].set_handler_addr(x86_64::VirtAddr::new(msi15_entry as *const () as u64));
-        }
+fn populate_idt(idt: &mut IdtTable) {
+    // ── استثناءات المعالج (Vectors 0..19) ─────────────────────────────
+    idt.set_vec(0,  divide_error_entry_asm        as *const () as u64); // #DE
+    idt.set_vec(1,  debug_entry_asm               as *const () as u64); // #DB — P206-fix
+    idt.set_vec(2,  nmi_entry_asm                 as *const () as u64)
+        .set_stack_index(1);                                            // IST2 = NMI
+    idt.set_vec(3,  breakpoint_entry_asm          as *const () as u64); // #BP
+    idt.set_vec(4,  overflow_entry_asm            as *const () as u64); // #OF
+    idt.set_vec(5,  bound_range_entry_asm         as *const () as u64); // #BR
+    idt.set_vec(6,  invalid_opcode_entry_asm      as *const () as u64); // #UD
+    idt.set_vec(7,  device_not_avail_entry_asm    as *const () as u64); // #NM
+    idt.set_vec(8,  double_fault_entry_asm        as *const () as u64)
+        .set_stack_index(0);                                            // IST1 = #DF
+    idt.set_vec(10, invalid_tss_entry_asm         as *const () as u64); // #TS — P206-fix
+    idt.set_vec(11, segment_not_present_entry_asm as *const () as u64); // #NP — P206-fix
+    idt.set_vec(12, stack_segment_entry_asm       as *const () as u64); // #SS — P206-fix
+    idt.set_vec(13, gpf_entry_asm                 as *const () as u64); // #GP
+    idt.set_vec(14, page_fault_entry_asm          as *const () as u64); // #PF
+    idt.set_vec(16, x87_fp_entry_asm              as *const () as u64); // #MF
+    idt.set_vec(17, alignment_check_entry_asm     as *const () as u64); // #AC — P206-fix
+    // P184-fix: تسجيل معالج Machine Check (#MC, Vector 18) على IST3 (MC_STACK).
+    idt.set_vec(18, machine_check_entry_asm       as *const () as u64)
+        .set_stack_index(2);                                            // IST3 = MC_STACK
+    idt.set_vec(19, simd_fp_entry_asm             as *const () as u64); // #XM
 
-        idt
-    };
+    // ── Timer IRQ0 (Vector 0x20) ──────────────────────────────────────
+    idt.set_vec(TIMER_VECTOR, timer_entry_asm as *const () as u64);
+
+    // ── ⑤ IRQ1-15 (Vectors 0x21..0x2F) ───────────────────────────────
+    let irq_handlers: [unsafe extern "C" fn(); 15] = [
+        irq1_entry,  irq2_entry,  irq3_entry,  irq4_entry,  irq5_entry,
+        irq6_entry,  irq7_entry,  irq8_entry,  irq9_entry,  irq10_entry,
+        irq11_entry, irq12_entry, irq13_entry, irq14_entry, irq15_entry,
+    ];
+    for (i, handler) in irq_handlers.iter().enumerate() {
+        idt.set_vec(KEYBOARD_VECTOR + i, *handler as *const () as u64);
+    }
+
+    // ── ⑰ MSI vectors 0x30..0x3F — NVMe و PCI MSI-X ────────────────
+    let msi_handlers: [unsafe extern "C" fn(); 16] = [
+        msi0_entry,  msi1_entry,  msi2_entry,  msi3_entry,
+        msi4_entry,  msi5_entry,  msi6_entry,  msi7_entry,
+        msi8_entry,  msi9_entry,  msi10_entry, msi11_entry,
+        msi12_entry, msi13_entry, msi14_entry, msi15_entry,
+    ];
+    for (i, handler) in msi_handlers.iter().enumerate() {
+        idt.set_vec(0x30 + i, *handler as *const () as u64);
+    }
+
+    // ── ⑯ IPI + Spurious APIC Vector ─────────────────────────────────
+    idt.set_vec(0xFD, ipi_tlb_entry              as *const () as u64);
+    idt.set_vec(0xFE, ipi_sched_entry            as *const () as u64);
+    // P77-fix: معالج المقاطعات الكاذبة (Spurious Interrupt Vector 0xFF — بلا EOI)
+    idt.set_vec(0xFF, spurious_interrupt_entry_asm as *const () as u64);
 }
 
 pub fn init() {
-    IDT.load();
+    let _guard = IDT_INIT_LOCK.lock();
+    if !IDT_READY.load(core::sync::atomic::Ordering::Acquire) {
+        // Safety: تحت IDT_INIT_LOCK وIDT_READY=false — تهيئة وحيدة لمرة واحدة على BSP.
+        let idt = unsafe { IDT.get_mut() };
+        populate_idt(idt);
+        IDT_READY.store(true, core::sync::atomic::Ordering::Release);
+    }
+    // Safety: جدول IDT مملوء وثابت العمر.
+    unsafe { IDT.as_ref().load(); }
 }
 
 /// إعادة تحميل IDT على core جديد (AP) — ⑯ SMP
 /// يستخدم نفس IDT static المشترك.
 pub fn reload() {
-    IDT.load();
+    if IDT_READY.load(core::sync::atomic::Ordering::Acquire) {
+        // Safety: قراءة فقط بعد Release من init().
+        unsafe { IDT.as_ref().load(); }
+    }
 }
 
-// ── معالجات الأخطاء ──────────────────────────────────────────────
+// ── معالجات الأخطاء (Naked Entry Stubs + Aligned SysV C Inner Handlers) ────
+//
+// ملاحظة معمارية مهمة (Stack Alignment + XMM Preservation):
+// على x86-64 تدخل المقاطعات/الاستثناءات بدون رمز خطأ مع RSP % 16 == 8 (40B frame)،
+// ومع رمز خطأ مع RSP % 16 == 0 (48B frame).
+// عيّن extern "x86-interrupt" في LLVM على هدف x86_64-unknown-none كان يُولد أحياناً
+// إطاراً بمحاذاة RSP % 16 == 8 قبل استدعاء الدوال الفرعية، مما يُفجّر movdqa (#GP)
+// داخل reap_pending_dead() عند قتل مهمة Ring 3 عبر #PF.
+// استخدام بوابات #[unsafe(naked)] يضمن محاذاة RSP % 16 == 0 تماماً قبل كل call
+// ويحفظ xmm0..xmm15 للمعالجات القابلة للاستئناف (#PF / #BP / NMI).
 
-extern "x86-interrupt" fn breakpoint_handler(_stack_frame: InterruptStackFrame) {
+macro_rules! make_exc_noerr_stub {
+    ($entry:ident, $inner:ident) => {
+        #[unsafe(naked)]
+        unsafe extern "C" fn $entry() {
+            core::arch::naked_asm!(
+                "cld",
+                "push r12",
+                "push rax", "push rcx", "push rdx",
+                "push rsi", "push rdi",
+                "push r8",  "push r9",  "push r10", "push r11",
+                // CS عند [rsp + 88] (80B saved + 8B RIP)
+                "mov rax, [rsp + 88]",
+                "and rax, 3",
+                "mov r12d, eax",
+                "jz 42f",
+                "swapgs",
+                "42:",
+                "lea rdi, [rsp + 80]",
+                // 40B frame + 80B pushes = 120B (RSP % 16 == 8) -> sub 8 للمحاذاة 16B
+                "sub rsp, 8",
+                "call {inner}",
+                "add rsp, 8",
+                "test r12d, r12d",
+                "jz 43f",
+                "swapgs",
+                "43:",
+                "pop r11", "pop r10", "pop r9",  "pop r8",
+                "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rax",
+                "pop r12",
+                "iretq",
+                inner = sym $inner,
+            );
+        }
+    };
+}
+
+macro_rules! make_exc_err_stub {
+    ($entry:ident, $inner:ident) => {
+        #[unsafe(naked)]
+        unsafe extern "C" fn $entry() {
+            core::arch::naked_asm!(
+                "cld",
+                "push r12",
+                "push rax", "push rcx", "push rdx",
+                "push rsi", "push rdi",
+                "push r8",  "push r9",  "push r10", "push r11",
+                // 48B frame (RSP % 16 == 0) + 80B pushes = 128B (RSP % 16 == 0)
+                // [rsp + 80] = ErrorCode, [rsp + 88] = RIP, [rsp + 96] = CS
+                "mov rax, [rsp + 96]",
+                "and rax, 3",
+                "mov r12d, eax",
+                "jz 42f",
+                "swapgs",
+                "42:",
+                "lea rdi, [rsp + 88]",
+                "mov rsi, [rsp + 80]",
+                "call {inner}",
+                "test r12d, r12d",
+                "jz 43f",
+                "swapgs",
+                "43:",
+                "pop r11", "pop r10", "pop r9",  "pop r8",
+                "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rax",
+                "pop r12",
+                "add rsp, 8", // تجاوز ErrorCode قبل iretq
+                "iretq",
+                inner = sym $inner,
+            );
+        }
+    };
+}
+
+#[unsafe(naked)]
+unsafe extern "C" fn breakpoint_entry_asm() {
+    core::arch::naked_asm!(
+        "cld",
+        "push r12",
+        "push rax", "push rcx", "push rdx",
+        "push rsi", "push rdi",
+        "push r8",  "push r9",  "push r10", "push r11",
+        "mov rax, [rsp + 88]",
+        "and rax, 3",
+        "mov r12d, eax",
+        "jz 42f",
+        "swapgs",
+        "42:",
+        "lea rdi, [rsp + 80]",
+        // 40B + 80B + 264B (8B align + 256B XMM0..15) = 384B (RSP % 16 == 0)
+        "sub rsp, 264",
+        "movdqa [rsp + 0x00], xmm0",
+        "movdqa [rsp + 0x10], xmm1",
+        "movdqa [rsp + 0x20], xmm2",
+        "movdqa [rsp + 0x30], xmm3",
+        "movdqa [rsp + 0x40], xmm4",
+        "movdqa [rsp + 0x50], xmm5",
+        "movdqa [rsp + 0x60], xmm6",
+        "movdqa [rsp + 0x70], xmm7",
+        "movdqa [rsp + 0x80], xmm8",
+        "movdqa [rsp + 0x90], xmm9",
+        "movdqa [rsp + 0xA0], xmm10",
+        "movdqa [rsp + 0xB0], xmm11",
+        "movdqa [rsp + 0xC0], xmm12",
+        "movdqa [rsp + 0xD0], xmm13",
+        "movdqa [rsp + 0xE0], xmm14",
+        "movdqa [rsp + 0xF0], xmm15",
+        "call {inner}",
+        "movdqa xmm0,  [rsp + 0x00]",
+        "movdqa xmm1,  [rsp + 0x10]",
+        "movdqa xmm2,  [rsp + 0x20]",
+        "movdqa xmm3,  [rsp + 0x30]",
+        "movdqa xmm4,  [rsp + 0x40]",
+        "movdqa xmm5,  [rsp + 0x50]",
+        "movdqa xmm6,  [rsp + 0x60]",
+        "movdqa xmm7,  [rsp + 0x70]",
+        "movdqa xmm8,  [rsp + 0x80]",
+        "movdqa xmm9,  [rsp + 0x90]",
+        "movdqa xmm10, [rsp + 0xA0]",
+        "movdqa xmm11, [rsp + 0xB0]",
+        "movdqa xmm12, [rsp + 0xC0]",
+        "movdqa xmm13, [rsp + 0xD0]",
+        "movdqa xmm14, [rsp + 0xE0]",
+        "movdqa xmm15, [rsp + 0xF0]",
+        "add rsp, 264",
+        "test r12d, r12d",
+        "jz 43f",
+        "swapgs",
+        "43:",
+        "pop r11", "pop r10", "pop r9",  "pop r8",
+        "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rax",
+        "pop r12",
+        "iretq",
+        inner = sym breakpoint_inner,
+    );
+}
+
+extern "C" fn breakpoint_inner(_stack_frame: &InterruptStackFrame) {
     let mut out = VgaTextOutput;
     out.write_colored("\n[EXCEPTION: BREAKPOINT]\n", Color::White, Color::Red);
 }
@@ -151,67 +400,161 @@ extern "x86-interrupt" fn breakpoint_handler(_stack_frame: InterruptStackFrame) 
 // النافذة الحرجة (B-unsafe): بين تعليمة `syscall` وأول `swapgs`
 //   في هذه النافذة: CS=kernel لكن GS=user — swapgs مرة واحدة يُفسد الحالة
 //
-// الحل الآمن لكرنل أحادي CPU:
-//   - فحص MSR_GS_BASE: لو قيمته عنوان kernel (≥0xFFFF800000000000)
-//     → نحن في kernel mode الآمن → لا swapgs
-//   - أي قيمة أخرى → نحتاج swapgs
-//
 // IST2 يضمن مكدس نظيف في جميع الحالات (لا race مع مكدس سياق البرنامج)
-//
-extern "x86-interrupt" fn nmi_handler(sf: InterruptStackFrame) {
-    // P97-fix: اعتماد RPL من حقل CS في إطار المقاطعة بدل فحص GS_BASE.
-    //   RPL = CS & 0x3:  0 = Ring 0 (kernel) → لا swapgs
-    //                    3 = Ring 3 (user)   → يجب swapgs
-    //
-    // P174-fix: Paranoid NMI Entry — NMI قد تقع في نافذة [swapgs, sysret) الحرجة:
-    //   • في هذه النافذة: CS.RPL=0 (kernel) لكن GS قد تم تبديله بالفعل إلى User GS.
-    //   • يرى نفحص CS.RPL=0 ويفترض أن GS=Kernel بينما هو User → لا يُنفّذ swapgs.
-    //   • الجسم يقرأ gs:[32] ويحصل على قيمة مستخدم مزيفة → Confused Deputy.
-    // الإصلاح: نفحص هل RIP الذي وقعت فيه NMI يقع بين sysret_window_begin و sysret_window_end.
-    // إذا نعم، GS قد تم تبديله بالفعل → نحتاج swapgs حتى لو CS.RPL=0.
+
+#[unsafe(naked)]
+unsafe extern "C" fn nmi_entry_asm() {
+    core::arch::naked_asm!(
+        "cld",
+        "push r12",
+        "push rax", "push rcx", "push rdx",
+        "push rsi", "push rdi",
+        "push r8",  "push r9",  "push r10", "push r11",
+        "lea rdi, [rsp + 80]",
+        // 40B + 80B + 264B (8B align + 256B XMM0..15) = 384B (RSP % 16 == 0)
+        "sub rsp, 264",
+        "movdqa [rsp + 0x00], xmm0",
+        "movdqa [rsp + 0x10], xmm1",
+        "movdqa [rsp + 0x20], xmm2",
+        "movdqa [rsp + 0x30], xmm3",
+        "movdqa [rsp + 0x40], xmm4",
+        "movdqa [rsp + 0x50], xmm5",
+        "movdqa [rsp + 0x60], xmm6",
+        "movdqa [rsp + 0x70], xmm7",
+        "movdqa [rsp + 0x80], xmm8",
+        "movdqa [rsp + 0x90], xmm9",
+        "movdqa [rsp + 0xA0], xmm10",
+        "movdqa [rsp + 0xB0], xmm11",
+        "movdqa [rsp + 0xC0], xmm12",
+        "movdqa [rsp + 0xD0], xmm13",
+        "movdqa [rsp + 0xE0], xmm14",
+        "movdqa [rsp + 0xF0], xmm15",
+        "call {inner}",
+        "movdqa xmm0,  [rsp + 0x00]",
+        "movdqa xmm1,  [rsp + 0x10]",
+        "movdqa xmm2,  [rsp + 0x20]",
+        "movdqa xmm3,  [rsp + 0x30]",
+        "movdqa xmm4,  [rsp + 0x40]",
+        "movdqa xmm5,  [rsp + 0x50]",
+        "movdqa xmm6,  [rsp + 0x60]",
+        "movdqa xmm7,  [rsp + 0x70]",
+        "movdqa xmm8,  [rsp + 0x80]",
+        "movdqa xmm9,  [rsp + 0x90]",
+        "movdqa xmm10, [rsp + 0xA0]",
+        "movdqa xmm11, [rsp + 0xB0]",
+        "movdqa xmm12, [rsp + 0xC0]",
+        "movdqa xmm13, [rsp + 0xD0]",
+        "movdqa xmm14, [rsp + 0xE0]",
+        "movdqa xmm15, [rsp + 0xF0]",
+        "add rsp, 264",
+        "pop r11", "pop r10", "pop r9",  "pop r8",
+        "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rax",
+        "pop r12",
+        "iretq",
+        inner = sym nmi_inner,
+    );
+}
+
+extern "C" fn nmi_inner(sf: &InterruptStackFrame) {
+    // Req #25: NMI Watchdog check (Hard-Lockup detection)
+    {
+        let cpu_id = unsafe { crate::platform::pc::apic::current_cpu_id() } as usize;
+        let rip = sf.instruction_pointer.as_u64();
+        crate::platform::pc::apic::nmi_watchdog_check(cpu_id, rip);
+    }
+    // P97-fix / P174-fix / P196-fix / P201-fix: Paranoid NMI Entry
     unsafe extern "C" {
         static sysret_window_begin: u8;
         static sysret_window_end: u8;
+        static trampoline_window_begin: u8;
+        static trampoline_window_end: u8;
+        static syscall_swapgs_window_begin: u8;
+        static syscall_swapgs_window_end: u8;
     }
     let nmi_rip = sf.instruction_pointer.as_u64();
-    let win_begin = unsafe { &raw const sysret_window_begin as u64 };
-    let win_end   = unsafe { &raw const sysret_window_end   as u64 };
-    let in_sysret_window = nmi_rip >= win_begin && nmi_rip < win_end;
+    let win_begin  = &raw const sysret_window_begin    as u64;
+    let win_end    = &raw const sysret_window_end      as u64;
+    let tramp_begin = &raw const trampoline_window_begin as u64;
+    let tramp_end   = &raw const trampoline_window_end   as u64;
+    let swapgs_begin = &raw const syscall_swapgs_window_begin as u64;
+    let swapgs_end   = &raw const syscall_swapgs_window_end   as u64;
+    let in_sysret_window     = nmi_rip >= win_begin    && nmi_rip < win_end;
+    let in_trampoline_window = nmi_rip >= tramp_begin  && nmi_rip < tramp_end;
+    let in_swapgs_window     = nmi_rip >= swapgs_begin && nmi_rip < swapgs_end;
 
-    // GS يحتاج swapgs إذا:
-    //   (أ) جاءت NMI من Ring 3 (CS.RPL=3) → GS=User بوضوح
-    //   (ب) جاءت NMI في نافذة sysret الحرجة → GS=User رغم CS.RPL=0
     let came_from_userspace = (sf.code_segment.0 & 0x3) != 0;
-    let need_swapgs = came_from_userspace || in_sysret_window;
+    let need_swapgs = came_from_userspace || in_sysret_window || in_trampoline_window || in_swapgs_window;
 
     if need_swapgs {
+        // SAFETY: Paranoid check detected GS holds user base on entry.
         unsafe { core::arch::asm!("swapgs", options(nostack, preserves_flags)); }
     }
 
-    // ─── جسم المعالج ────────────────────────────────────────────────
-    // حالياً لا نستخدم GS هنا → آمن في جميع الأحوال
-    // Phase 7+: يمكن إضافة معالجة NMI الحقيقية هنا
-    // ─────────────────────────────────────────────────────────────────
-
     if need_swapgs {
+        // SAFETY: Restore previous GS base prior to NMI return.
         unsafe { core::arch::asm!("swapgs", options(nostack, preserves_flags)); }
     }
 }
 
-extern "x86-interrupt" fn double_fault_handler(_stack_frame: InterruptStackFrame, _error_code: u64) -> ! {
-    let mut out = VgaTextOutput;
-    out.write_colored("\n[EXCEPTION: DOUBLE FAULT]\n", Color::White, Color::Red);
+#[unsafe(naked)]
+unsafe extern "C" fn double_fault_entry_asm() {
+    core::arch::naked_asm!(
+        "cld",
+        "push r12",
+        "push rax", "push rcx", "push rdx",
+        "push rsi", "push rdi",
+        "push r8",  "push r9",  "push r10", "push r11",
+        "lea rdi, [rsp + 88]",
+        "mov rsi, [rsp + 80]",
+        "call {inner}",
+        "pop r11", "pop r10", "pop r9",  "pop r8",
+        "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rax",
+        "pop r12",
+        "add rsp, 8",
+        "iretq",
+        inner = sym double_fault_inner,
+    );
+}
+
+extern "C" fn double_fault_inner(stack_frame: &InterruptStackFrame, error_code: u64) -> ! {
+    let cr2 = unsafe { crate::arch::fault_addr() };
+    let cr3 = crate::mm::vmm::current_root();
+    crate::serial_log!(
+        "\n[EXCEPTION: DOUBLE FAULT] err={:#x} RIP={:#x} CS={:#x} RSP={:#x} RFLAGS={:#x} CR2={:#x} CR3={:#x}\n",
+        error_code,
+        stack_frame.instruction_pointer.as_u64(),
+        stack_frame.code_segment.0,
+        stack_frame.stack_pointer.as_u64(),
+        stack_frame.cpu_flags.bits(),
+        cr2,
+        cr3
+    );
     loop { unsafe { crate::arch::halt(); } }
 }
 
 // ── P184-fix: Machine Check Exception (#MC — Vector 18) ─────────────────
-// يولده المعالج عند أخطاء ECC غير قابلة للتصحيح أو أخطاء كاش/ناقل فادحة.
-// يعمل على مكدس IST3 (MC_STACK) المنفصل الذي جُهّز في TSS.ist3 لكن لم يُستخدم.
-// الهدف: قراءة مسجلات MCE وطباعة التشخيص على المنفذ التسلسلي قبل التجميد.
-// لا نحاول الاستئناف: Machine Check = خطأ عتادي لا رجعة منه.
-extern "x86-interrupt" fn machine_check_handler(_stack_frame: InterruptStackFrame) -> ! {
-    // قراءة IA32_MCG_STATUS: يخبرنا هل المعالج في حالة استئناف آمنة (RIPV bit)
-    // MSR 0x17A = IA32_MCG_STATUS
+#[unsafe(naked)]
+unsafe extern "C" fn machine_check_entry_asm() {
+    core::arch::naked_asm!(
+        "cld",
+        "push r12",
+        "push rax", "push rcx", "push rdx",
+        "push rsi", "push rdi",
+        "push r8",  "push r9",  "push r10", "push r11",
+        "lea rdi, [rsp + 80]",
+        "sub rsp, 8",
+        "call {inner}",
+        "add rsp, 8",
+        "pop r11", "pop r10", "pop r9",  "pop r8",
+        "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rax",
+        "pop r12",
+        "iretq",
+        inner = sym machine_check_inner,
+    );
+}
+
+extern "C" fn machine_check_inner(_stack_frame: &InterruptStackFrame) -> ! {
+    // قراءة IA32_MCG_STATUS (MSR 0x17A)
     let mcg_status: u64;
     unsafe {
         let lo: u32;
@@ -234,24 +577,11 @@ extern "x86-interrupt" fn machine_check_handler(_stack_frame: InterruptStackFram
 
 // ── P65-fix: معالجات الاستثناءات المعمارية الغائبة ─────────────────────
 //
-// نمط موحّد لجميع الاستثناءات القادمة من Ring 3:
-//   1. swapgs عند مدخل المعالج لاستعادة GS الخاص بالنواة
-//   2. إنهاء العملية المذنبة + تسليم التحكم للجدولة
-//
-// P150/P151-fix: لا يُستدعى swapgs ثانية قبل exit_current_task/yield_now!
-//   السبب: GS يجب أن يبقى مضبوطاً كـ percpu_addr طالما أن النواة تنفذ.
-//   swapgs الثاني كان يُعيد GS إلى 0 (وضع المستخدم) قبل قراءة gs:[32]
-//   مما يُسبب Nested #PF أو قراءة عشوائية من عنوان المستخدم.
-//   yield_now() لا تُنفّذ iretq أبداً — تتخلى عن هذا الإطار بالكامل.
-// الاستثناءات من Ring 0 = خلل في النواة ذاتها → panic (halt loop)
-//
-// Safety: stack_frame.code_segment.0 & 3 يُميّز Ring 3 من Ring 0 بشكل موثوق
+// swapgs يُنفّذ مرة واحدة عند مدخل الـ naked stub إذا CS.RPL == 3 (ومعكوسه عند العودة)،
+// ولا يُعاد استدعاؤه قبل exit_current_task / yield_now (P150/P151-fix).
 
 /// دالة مساعدة موحّدة: تُنهي المهمة الحالية إذا كان الخطأ من Ring 3
 /// وإلا تُجمّد النواة (خطأ في kernel → لا حل آمن)
-///
-/// P151-fix: يُستدعى swapgs عند مدخل المعالجات الفردية (قبل الاستدعاء هنا),
-/// ولا يُعاد استدعاؤه داخل kill_or_panic.
 #[inline(always)]
 fn kill_or_panic(sf: &InterruptStackFrame, name: &str) {
     let from_user = sf.code_segment.0 & 3 == 3;
@@ -260,10 +590,11 @@ fn kill_or_panic(sf: &InterruptStackFrame, name: &str) {
         out.write_colored("\n[EXC] ring3 fault: ", Color::Yellow, Color::Black);
         out.write_colored(name, Color::Yellow, Color::Black);
         out.write_colored(" — killing task\n", Color::Yellow, Color::Black);
-        // P151-fix: swapgs تم عند مدخل المعالج الفردي (أسفله) — لا نُعيده هنا
-        // P150/P151-fix: لا swapgs ثانٍ — GS يبقى percpu_addr طوال مسار النواة
-        // exit_current_task تقرأ gs:[32] وتحتاج GS صحيحاً
-        unsafe {
+        let cur_slot = crate::sched::current_slot();
+        if crate::ipc::snapshot::has_active_snapshot(cur_slot) {
+            let _ = crate::ipc::snapshot::rollback_task_to_snapshot(cur_slot);
+            crate::sched::yield_now();
+        } else {
             crate::sched::exit_current_task();
             crate::sched::yield_now();
         }
@@ -276,73 +607,77 @@ fn kill_or_panic(sf: &InterruptStackFrame, name: &str) {
     }
 }
 
-extern "x86-interrupt" fn divide_error_handler(sf: InterruptStackFrame) {
-    // P151-fix: swapgs عند مدخل المعالج قبل أي وصول لـ per-CPU data
-    let from_user = sf.code_segment.0 & 3 == 3;
-    if from_user { unsafe { core::arch::asm!("swapgs", options(nostack, preserves_flags)); } }
-    kill_or_panic(&sf, "#DE divide-by-zero");
+make_exc_noerr_stub!(divide_error_entry_asm, divide_error_inner);
+extern "C" fn divide_error_inner(sf: &InterruptStackFrame) {
+    kill_or_panic(sf, "#DE divide-by-zero");
 }
 
-extern "x86-interrupt" fn overflow_handler(sf: InterruptStackFrame) {
-    let from_user = sf.code_segment.0 & 3 == 3;
-    if from_user { unsafe { core::arch::asm!("swapgs", options(nostack, preserves_flags)); } }
-    kill_or_panic(&sf, "#OF overflow");
+make_exc_noerr_stub!(overflow_entry_asm, overflow_inner);
+extern "C" fn overflow_inner(sf: &InterruptStackFrame) {
+    kill_or_panic(sf, "#OF overflow");
 }
 
-extern "x86-interrupt" fn bound_range_handler(sf: InterruptStackFrame) {
-    let from_user = sf.code_segment.0 & 3 == 3;
-    if from_user { unsafe { core::arch::asm!("swapgs", options(nostack, preserves_flags)); } }
-    kill_or_panic(&sf, "#BR bound-range");
+make_exc_noerr_stub!(bound_range_entry_asm, bound_range_inner);
+extern "C" fn bound_range_inner(sf: &InterruptStackFrame) {
+    kill_or_panic(sf, "#BR bound-range");
 }
 
-extern "x86-interrupt" fn invalid_opcode_handler(sf: InterruptStackFrame) {
-    let from_user = sf.code_segment.0 & 3 == 3;
-    if from_user { unsafe { core::arch::asm!("swapgs", options(nostack, preserves_flags)); } }
-    kill_or_panic(&sf, "#UD invalid opcode");
+make_exc_noerr_stub!(invalid_opcode_entry_asm, invalid_opcode_inner);
+extern "C" fn invalid_opcode_inner(sf: &InterruptStackFrame) {
+    kill_or_panic(sf, "#UD invalid opcode");
 }
 
-extern "x86-interrupt" fn device_not_avail_handler(sf: InterruptStackFrame) {
-    let from_user = sf.code_segment.0 & 3 == 3;
-    if from_user { unsafe { core::arch::asm!("swapgs", options(nostack, preserves_flags)); } }
-    kill_or_panic(&sf, "#NM device not available");
+make_exc_noerr_stub!(device_not_avail_entry_asm, device_not_avail_inner);
+extern "C" fn device_not_avail_inner(sf: &InterruptStackFrame) {
+    kill_or_panic(sf, "#NM device not available");
 }
 
-extern "x86-interrupt" fn x87_fp_handler(sf: InterruptStackFrame) {
-    let from_user = sf.code_segment.0 & 3 == 3;
-    if from_user { unsafe { core::arch::asm!("swapgs", options(nostack, preserves_flags)); } }
-    kill_or_panic(&sf, "#MF x87 FP error");
+make_exc_noerr_stub!(x87_fp_entry_asm, x87_fp_inner);
+extern "C" fn x87_fp_inner(sf: &InterruptStackFrame) {
+    kill_or_panic(sf, "#MF x87 FP error");
 }
 
-extern "x86-interrupt" fn simd_fp_handler(sf: InterruptStackFrame) {
-    let from_user = sf.code_segment.0 & 3 == 3;
-    if from_user { unsafe { core::arch::asm!("swapgs", options(nostack, preserves_flags)); } }
-    kill_or_panic(&sf, "#XM SIMD FP exception");
+make_exc_noerr_stub!(simd_fp_entry_asm, simd_fp_inner);
+extern "C" fn simd_fp_inner(sf: &InterruptStackFrame) {
+    kill_or_panic(sf, "#XM SIMD FP exception");
+}
+
+// ── P206-fix: معالجات الاستثناءات المعمارية الغائبة ─────────────────────────
+
+make_exc_noerr_stub!(debug_entry_asm, debug_inner);
+extern "C" fn debug_inner(sf: &InterruptStackFrame) {
+    kill_or_panic(sf, "#DB debug exception");
+}
+
+make_exc_err_stub!(invalid_tss_entry_asm, invalid_tss_inner);
+extern "C" fn invalid_tss_inner(sf: &InterruptStackFrame, _error_code: u64) {
+    kill_or_panic(sf, "#TS invalid TSS");
+}
+
+make_exc_err_stub!(segment_not_present_entry_asm, segment_not_present_inner);
+extern "C" fn segment_not_present_inner(sf: &InterruptStackFrame, _error_code: u64) {
+    kill_or_panic(sf, "#NP segment not present");
+}
+
+make_exc_err_stub!(stack_segment_entry_asm, stack_segment_inner);
+extern "C" fn stack_segment_inner(sf: &InterruptStackFrame, _error_code: u64) {
+    kill_or_panic(sf, "#SS stack-segment fault");
+}
+
+make_exc_err_stub!(alignment_check_entry_asm, alignment_check_inner);
+extern "C" fn alignment_check_inner(sf: &InterruptStackFrame, _error_code: u64) {
+    kill_or_panic(sf, "#AC alignment check");
 }
 
 // P77-fix: معالج المقاطعات الكاذبة (Spurious Interrupt — Vector 0xFF)
-//
-// المقاطعات الكاذبة ظاهرة فيزيائية طبيعية في معمارية APIC:
-//   تحدث عندما يهبط خط المقاطعة أثناء دورة الاعتراف بين المعالج والـ LAPIC.
-//
-// قواعد Intel APIC §10.9 الحرجة:
-//   1. لا يُرسل EOI أبداً — بت ISR لا يُرفع للـ Spurious Vectors
-//   2. لا يُستدعى المجدول — ليس حدثاً حقيقياً يستحق تبديل السياق
-//   3. المعالج يُنفّذ iretq مباشرة بعد الاستقبال
-//
-// غياب هذا المعالج = بوابة IDT فارغة (P=0) = #GP أو #DF فوري عند Spurious
-extern "x86-interrupt" fn spurious_interrupt_handler(_sf: InterruptStackFrame) {
-    // لا EOI — وفق Intel APIC §10.9: Spurious لا يرفع ISR لذا لا حاجة لإشعار الـ LAPIC
-    // لا جدولة — الحدث وهمي ولا يمثل تغييراً في حالة أي جهاز
-    // iretq يُولَّد تلقائياً بنهاية extern "x86-interrupt"
+#[unsafe(naked)]
+unsafe extern "C" fn spurious_interrupt_entry_asm() {
+    core::arch::naked_asm!("iretq");
 }
 
-extern "x86-interrupt" fn gpf_handler(stack_frame: InterruptStackFrame, error_code: u64) {
-    // P37-fix: swapgs عند الدخول من Ring 3 (CS & 3 == 3)
-    // يستعيد GS base الخاص بالنواة قبل أي وصول لـ per-CPU data
+make_exc_err_stub!(gpf_entry_asm, gpf_inner);
+extern "C" fn gpf_inner(stack_frame: &InterruptStackFrame, error_code: u64) {
     let from_user = stack_frame.code_segment.0 & 3 == 3;
-    if from_user {
-        unsafe { core::arch::asm!("swapgs", options(nostack, preserves_flags)); }
-    }
 
     let mut out = VgaTextOutput;
     out.write_colored("\n[GPF] err=", Color::White, Color::Red);
@@ -353,17 +688,12 @@ extern "x86-interrupt" fn gpf_handler(stack_frame: InterruptStackFrame, error_co
     write_hex(&mut out, stack_frame.code_segment.0 as u64);
     out.write_colored("\n", Color::White, Color::Black);
 
-    // لو الخطأ حدث في Ring 3 (CS & 3 == 3) — اقتل العملية ولا تجمّد النظام
     if from_user {
         out.write_colored("[GPF] ring3 fault — killing task\n", Color::Yellow, Color::Black);
-        // P150-fix: حذف swapgs الثاني — GS يجب أن يبقى percpu_addr طوال مسار النواة.
-        // swapgs الأول (السطر 270) أعاد GS الصحيح. swapgs ثانٍ كان يُعيده لـ 0 (المستخدم)
-        // مما يُسبب Nested #PF عند قراءة gs:[32] في current_slot().
-        unsafe {
-            crate::sched::exit_current_task();
-            crate::sched::yield_now();
-        }
+        crate::sched::exit_current_task();
+        crate::sched::yield_now();
     }
+    // SAFETY: Ring 0 halt loop on unrecoverable fault.
     loop { unsafe { crate::arch::halt(); } }
 }
 
@@ -378,17 +708,79 @@ fn write_hex(out: &mut VgaTextOutput, val: u64) {
     out.write_str(unsafe { core::str::from_utf8_unchecked(&buf) });
 }
 
-extern "x86-interrupt" fn page_fault_handler(stack_frame: InterruptStackFrame, error_code: PageFaultErrorCode) {
+#[unsafe(naked)]
+unsafe extern "C" fn page_fault_entry_asm() {
+    core::arch::naked_asm!(
+        "cld",
+        "push r12",
+        "push rax", "push rcx", "push rdx",
+        "push rsi", "push rdi",
+        "push r8",  "push r9",  "push r10", "push r11",
+        // 48B frame (RSP % 16 == 0) + 80B pushes = 128B (RSP % 16 == 0)
+        // [rsp + 80] = ErrorCode, [rsp + 88] = RIP, [rsp + 96] = CS
+        "mov rax, [rsp + 96]",
+        "and rax, 3",
+        "mov r12d, eax",
+        "jz 42f",
+        "swapgs",
+        "42:",
+        "lea rdi, [rsp + 88]",
+        "mov rsi, [rsp + 80]",
+        // 256B = 16 * 16B لحفظ xmm0..xmm15 مع بقاء RSP % 16 == 0 قبل call
+        "sub rsp, 256",
+        "movdqa [rsp + 0x00], xmm0",
+        "movdqa [rsp + 0x10], xmm1",
+        "movdqa [rsp + 0x20], xmm2",
+        "movdqa [rsp + 0x30], xmm3",
+        "movdqa [rsp + 0x40], xmm4",
+        "movdqa [rsp + 0x50], xmm5",
+        "movdqa [rsp + 0x60], xmm6",
+        "movdqa [rsp + 0x70], xmm7",
+        "movdqa [rsp + 0x80], xmm8",
+        "movdqa [rsp + 0x90], xmm9",
+        "movdqa [rsp + 0xA0], xmm10",
+        "movdqa [rsp + 0xB0], xmm11",
+        "movdqa [rsp + 0xC0], xmm12",
+        "movdqa [rsp + 0xD0], xmm13",
+        "movdqa [rsp + 0xE0], xmm14",
+        "movdqa [rsp + 0xF0], xmm15",
+        "call {inner}",
+        "movdqa xmm0,  [rsp + 0x00]",
+        "movdqa xmm1,  [rsp + 0x10]",
+        "movdqa xmm2,  [rsp + 0x20]",
+        "movdqa xmm3,  [rsp + 0x30]",
+        "movdqa xmm4,  [rsp + 0x40]",
+        "movdqa xmm5,  [rsp + 0x50]",
+        "movdqa xmm6,  [rsp + 0x60]",
+        "movdqa xmm7,  [rsp + 0x70]",
+        "movdqa xmm8,  [rsp + 0x80]",
+        "movdqa xmm9,  [rsp + 0x90]",
+        "movdqa xmm10, [rsp + 0xA0]",
+        "movdqa xmm11, [rsp + 0xB0]",
+        "movdqa xmm12, [rsp + 0xC0]",
+        "movdqa xmm13, [rsp + 0xD0]",
+        "movdqa xmm14, [rsp + 0xE0]",
+        "movdqa xmm15, [rsp + 0xF0]",
+        "add rsp, 256",
+        "test r12d, r12d",
+        "jz 43f",
+        "swapgs",
+        "43:",
+        "pop r11", "pop r10", "pop r9",  "pop r8",
+        "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rax",
+        "pop r12",
+        "add rsp, 8",
+        "iretq",
+        inner = sym page_fault_inner,
+    );
+}
+
+extern "C" fn page_fault_inner(stack_frame: &InterruptStackFrame, error_code_raw: u64) {
+    let error_code = PageFaultErrorCode(error_code_raw);
     let cr2: u64;
     unsafe { cr2 = crate::arch::fault_addr(); }
-    let cur_pid = unsafe { crate::sched::current_pid() };
     let from_user = stack_frame.code_segment.0 & 3 == 3;
-
-    // P37-fix: swapgs عند الدخول من Ring 3
-    // يجب استدعاؤه قبل أي وصول لـ per-CPU data عبر GS
-    if from_user {
-        unsafe { core::arch::asm!("swapgs", options(nostack, preserves_flags)); }
-    }
+    let cur_pid = crate::sched::current_pid();
 
     // ═══════════════════════════════════════════════════════════
     //  Phase 38-A: User Stack Demand Paging
@@ -396,12 +788,12 @@ extern "x86-interrupt" fn page_fault_handler(stack_frame: InterruptStackFrame, e
     if from_user && !error_code.contains(PageFaultErrorCode::PROTECTION_VIOLATION) {
         use crate::mm::layout::{USER_STACK_BASE, USER_STACK_VIRT_SIZE};
         let slot = crate::sched::current_slot();
-        // حساب نطاق مكدس هذه العملية
-        let stack_base = USER_STACK_BASE + (slot as u64) * USER_STACK_VIRT_SIZE;
-        let stack_top  = stack_base + USER_STACK_VIRT_SIZE;
-
-        // P114-fix: Guard Page — الصفحة الأولى [stack_base, stack_base+4096) محجوزة كـ Guard.
-        // أي لمسة لها تعني طفحان مكدس حقيقي → قتل العملية فوراً بدل السقوط الصامت في مكدس الجار.
+        let default_base = USER_STACK_BASE + (slot as u64) * USER_STACK_VIRT_SIZE;
+        let stack_base = match crate::sched::task_stack_guard_bottom(slot) {
+            0 => default_base,
+            b => b,
+        };
+        let stack_top = stack_base + USER_STACK_VIRT_SIZE;
         let guard_top = stack_base + 4096;
 
         if cr2 >= stack_base && cr2 < stack_top {
@@ -409,53 +801,65 @@ extern "x86-interrupt" fn page_fault_handler(stack_frame: InterruptStackFrame, e
             if cr2 < guard_top {
                 serial_log!("[PF] stack overflow (guard page hit) pid={} cr2={:#x}\n",
                     cur_pid, cr2);
-                unsafe {
-                    core::arch::asm!("swapgs", options(nostack, preserves_flags));
-                    crate::sched::exit_current_task();
-                    crate::sched::yield_now();
-                }
-                // لن نصل هنا — yield_now لا تعود
-                #[allow(clippy::empty_loop)]
+                crate::sched::exit_current_task();
+                crate::sched::yield_now();
+                // SAFETY: Task exited; halting forever if yield ever falls through.
                 loop { unsafe { crate::arch::halt(); } }
             }
 
             // P114-fix: RSP Proximity Check — نوسّع المكدس فقط إذا كان cr2 ضمن 128KB من RSP.
-            // يمنع تطبيقاً خبيثاً من لمس صفحات عشوائية داخل الـ 2MB لاستنزاف PMM.
-            // 128KB = حد عملي يستوعب red zone (128B) + عمق استدعاء معقول (آلاف الإطارات).
             let rsp = stack_frame.stack_pointer.as_u64();
-            let proximity_limit: u64 = 128 * 1024; // 128KB
-            // cr2 يجب ألا يبعد عن RSP أكثر من proximity_limit (المكدس ينمو نحو الأسفل)
+            let proximity_limit: u64 = 128 * 1024;
             let in_proximity = rsp >= cr2 && rsp.saturating_sub(cr2) <= proximity_limit;
 
             if in_proximity {
-                // الخطأ داخل منطقة المكدس — نحجز صفحة جديدة ونربطها
-                let page_virt = cr2 & !0xFFF; // بداية الصفحة المطلوبة
-                if let Some(phys) = unsafe { crate::mm::alloc_frame() } {
-                    // P36-fix: نربط الصفحة أولاً، ثم نصفّرها عبر العنوان الافتراضي
-                    // الكتابة عبر phys مباشرة كانت تتسبب في nested #PF لو phys > identity map
-                    let aspace = unsafe { crate::sched::current_aspace() };
+                let page_virt = cr2 & !0xFFF;
+                if let Some(frame) = crate::mm::FrameGuard::new() {
+                    let aspace = crate::sched::current_aspace();
                     let flags  = crate::mm::vmm::PTE_WRITABLE
                                | crate::mm::vmm::PTE_USER
                                | crate::mm::vmm::PTE_NO_EXEC;
+                    let phys = frame.paddr;
+                    // SAFETY: Mapping freshly allocated user stack demand page within validated proximity band.
                     if unsafe { crate::mm::vmm::map_page_in(aspace, page_virt, phys, flags) }.is_ok() {
-                        // تحديث TLB أولاً حتى تصبح page_virt مرسَّخة وقابلة للكتابة
-                        unsafe { crate::arch::x86_64::mmu::flush(page_virt); }
-                        // الآن نصفّر الصفحة عبر عنوانها الافتراضي الآمن
-                        unsafe { core::ptr::write_bytes(page_virt as *mut u8, 0, 4096); }
+                        let _ = frame.commit();
+                        // SAFETY: Invalidate TLB and zero newly mapped demand-paged user stack page.
+                        unsafe {
+                            crate::arch::flush(page_virt);
+                            let _uaccess = crate::mm::user_ptr::UserAccessGuard::new();
+                            core::ptr::write_bytes(page_virt as *mut u8, 0, 4096);
+                        }
                         serial_log!("[PF] stack grow pid={} virt={:#x} → phys={:#x}\n",
                             cur_pid, page_virt, phys);
-                        // P37-fix: نعيد swapgs قبل iretq (العودة إلى ring 3)
-                        unsafe { core::arch::asm!("swapgs", options(nostack, preserves_flags)); }
-                        return; // استئناف التعليمة التي تسببت في الخطأ
+                        // page_fault_entry_asm تستعيد user GS تلقائياً عند العودة
+                        return;
                     }
                 }
-                // فشل الحجز → أطلق العملية
                 serial_log!("[PF] stack grow OOM pid={} cr2={:#x}\n", cur_pid, cr2);
             } else {
-                // cr2 بعيد عن RSP — وصول عشوائي للذاكرة وليس نمو مكدس حقيقي
                 serial_log!("[PF] stack non-proximate access pid={} cr2={:#x} rsp={:#x}\n",
                     cur_pid, cr2, rsp);
             }
+        }
+
+        // Demand Paging لصفحات PROT_LAZY ضمن نطاق Heap المستخدم
+        let aspace = crate::sched::current_aspace();
+        let is_write = error_code.contains(PageFaultErrorCode::CAUSED_BY_WRITE);
+        if crate::mm::vmm::handle_demand_mmap_fault(aspace, cr2, is_write) {
+            return;
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    //  REQ-94: CoW (Copy-on-Write) Fault Handler
+    // ═══════════════════════════════════════════════════════════
+    if error_code.contains(PageFaultErrorCode::PROTECTION_VIOLATION)
+        && error_code.contains(PageFaultErrorCode::CAUSED_BY_WRITE)
+    {
+        let aspace = crate::sched::current_aspace();
+        // SAFETY: `aspace` is current task root; handles CoW private copy under #PF IF=0.
+        if unsafe { crate::mm::vmm::handle_cow_fault(aspace, cr2) } {
+            return;
         }
     }
 
@@ -477,14 +881,31 @@ extern "x86-interrupt" fn page_fault_handler(stack_frame: InterruptStackFrame, e
     out.write_colored("\n", Color::White, Color::Black);
 
     if from_user {
-        out.write_colored("[PF] ring3 — killing task\n", Color::Yellow, Color::Black);
-        // P150-fix: حذف swapgs الثاني — GS يبقى percpu_addr طوال مسار النواة.
-        // swapgs الأول (السطر 315) أعاد GS الصحيح. الثاني كان يُعيده لـ 0 ويُسبب Nested #PF.
-        unsafe {
+        // Req #19: Fault Reflection — أرسل FaultMessage للمشرف بدل panic مباشر
+        let slot = crate::sched::current_slot();
+        let pid  = crate::sched::slot_pid(slot);
+        crate::ipc::fault::send_fault_notification(crate::ipc::fault::FaultMessage {
+            vector:     14, // #PF
+            error_code: error_code.bits(),
+            fault_addr: cr2,
+            rip:        stack_frame.instruction_pointer.as_u64(),
+            rsp:        stack_frame.stack_pointer.as_u64(),
+            rflags:     0,
+            task_slot:  slot,
+            pid,
+        });
+        // [NQ5] بعد send_fault_notification، تحقق من حالة العملية
+        let should_exit = !matches!(
+            crate::sched::task_state(slot),
+            Some(crate::sched::task::TaskState::Ready)
+                | Some(crate::sched::task::TaskState::Faulted)
+        );
+        if should_exit {
             crate::sched::exit_current_task();
-            crate::sched::yield_now();
         }
+        crate::sched::yield_now();
     }
+    // SAFETY: Unrecoverable fault halted.
     loop { unsafe { crate::arch::halt(); } }
 }
 
@@ -523,12 +944,11 @@ unsafe extern "C" fn timer_entry_asm() {
         "jz 42f",                // RPL=0 → من kernel → لا swapgs
         "swapgs",               // من ring 3 → نحتاج swapgs
         "42:",
-        // EOI يُرسَل قبل tick() لضمان وصوله للـ LAPIC حتى لو أدى tick() إلى context_switch
-        // إرسال EOI بعد context_switch = لا يُنفَّذ أبداً إذا استأنفت العملية الجديدة عبر sysret
-        // P95: ipi_sched_entry يدفع 11 مسجلاً (11×8=88B) + interrupt frame (40B) = 128B
-        // 128B % 16 == 0 → المكدس محاذٍ بالفعل → لا يحتاج sub rsp, 8
+        // 10 pushes × 8 = 80B + interrupt frame 40B = 120B → RSP % 16 == 8 → sub rsp, 8 للمحاذاة 16 بايت قبل call
+        "sub rsp, 8",
         "call {eoi}",
         "call {tick}",
+        "add rsp, 8",
         // r12 محمي عبر tick() و eoi() → نفس قيمة RPL
         "test r12d, r12d",
         "jz 43f",
@@ -555,8 +975,10 @@ unsafe extern "C" fn timer_entry_asm() {
 /// P105-fix: BSP (CPU 0) calls tick(); APs call ap_schedule().
 /// Prevents tick_inner (which is BSP-only) from corrupting per-CPU state on APs.
 extern "C" fn timer_tick_rust() {
+    // Req #25: NMI Watchdog heartbeat
+    crate::platform::pc::apic::watchdog_timer_tick();
     unsafe {
-        if crate::arch::x86_64::apic::current_cpu_id() == 0 {
+        if crate::arch::current_logical_cpu_id() == 0 {
             crate::sched::tick();
         } else {
             crate::sched::ap_schedule();
@@ -566,7 +988,7 @@ extern "C" fn timer_tick_rust() {
 
 /// إرسال EOI للـ PIC
 extern "C" fn timer_eoi_rust() {
-    unsafe { crate::arch::eoi(0); }
+    unsafe { crate::platform::send_eoi(); }
 }
 
 // ── ⑤ Hardware IRQ Handlers (IRQ1-15) ────────────────────────────────
@@ -616,7 +1038,7 @@ macro_rules! make_irq_handler {
 }
 
 extern "C" fn irq_dispatch_rust(irq: u64) {
-    unsafe { crate::irq::dispatch_irq(irq as u8); }
+    crate::irq::dispatch_irq(irq as u8);
 }
 
 /// P104-fix: ماكرو مشابه لـ make_irq_handler! لكن يستدعي دالة بدلاً من irq_dispatch_rust(irq)
@@ -679,7 +1101,7 @@ make_irq_handler!(irq14_entry, 14);
 /// لذا إذا كانت check_spurious_irq7 تعيد false لا نتجاهل المقاطعة بل نُرسل LAPIC EOI
 extern "C" fn irq7_spurious_check() {
     unsafe {
-        if crate::arch::x86_64::pic::check_spurious_irq7() {
+        if crate::platform::pc::pic::check_spurious_irq7() {
             // مقاطعة كاذبة من PIC — نتجاهلها ولا نُرسل EOI للـ PIC (السلوك الصحيح)
             // لا نُرسل LAPIC EOI لأن LAPIC لم يُصدر هذه المقاطعة
         } else {
@@ -693,7 +1115,7 @@ extern "C" fn irq7_spurious_check() {
 /// P158-fix: نفس منطق IRQ7 — I/O APIC يُصدر مقاطعات حقيقية لا تُسجَّل في PIC ISR
 extern "C" fn irq15_spurious_check() {
     unsafe {
-        if crate::arch::x86_64::pic::check_spurious_irq15() {
+        if crate::platform::pc::pic::check_spurious_irq15() {
             // مقاطعة كاذبة — check_spurious_irq15 أرسلت EOI للـ Master PIC فقط (صحيح)
         } else {
             // P158-fix: مقاطعة حقيقية من I/O APIC → dispatch + LAPIC EOI
@@ -769,12 +1191,11 @@ unsafe extern "C" fn ipi_sched_entry() {
         "jz 42f",
         "swapgs",
         "42:",
-        // EOI يُرسَل قبل tick() لضمان وصوله للـ LAPIC حتى لو أدى tick() إلى context_switch
-        // إرسال EOI بعد context_switch = لا يُنفَّذ أبداً إذا استأنفت العملية الجديدة عبر sysret
-        // P95: ipi_sched_entry يدفع 11 مسجلاً (11×8=88B) + interrupt frame (40B) = 128B
-        // 128B % 16 == 0 → المكدس محاذٍ بالفعل → لا يحتاج sub rsp, 8
+        // 10 pushes × 8 = 80B + interrupt frame 40B = 120B → RSP % 16 == 8 → sub rsp, 8 للمحاذاة 16 بايت قبل call
+        "sub rsp, 8",
         "call {eoi}",
         "call {tick}",
+        "add rsp, 8",
         "test r12d, r12d",
         "jz 43f",
         "swapgs",
@@ -791,12 +1212,30 @@ unsafe extern "C" fn ipi_sched_entry() {
 extern "C" fn tlb_eoi_rust() {
     // P96-fix: أولاً EOI للـ LAPIC (تحرير الناقل للمقاطعات القادمة)
     // ثم تأكيد ACK للـ BSP بعد إتمام flush المكدّس بـ mov cr3
-    unsafe { crate::arch::lapic_eoi(); }
+    unsafe { crate::platform::send_eoi(); }
     // إنقاص العداد الذري — البروتوكول: BSP يضبطه على AP_COUNT, APs تُنقصه إلى 0
-    crate::arch::x86_64::apic::TLB_ACK_PENDING.fetch_sub(1, core::sync::atomic::Ordering::Release);
+    // Req #12: invlpg موجّه بدل flush CR3 كامل (أسرع بكثير)
+    {
+        let vaddr = crate::platform::pc::apic::TLB_TARGET_VADDR.load(core::sync::atomic::Ordering::Acquire);
+        let pages = crate::platform::pc::apic::TLB_TARGET_PAGES.load(core::sync::atomic::Ordering::Acquire);
+        unsafe {
+            if vaddr != 0 && pages > 0 {
+                for p in 0..pages {
+                    let va = vaddr + p * 4096;
+                    core::arch::asm!("invlpg [{0}]", in(reg) va, options(nostack, preserves_flags));
+                }
+            } else {
+                // CR3 flush كامل (للتوافق مع broadcast_tlb_flush القديم)
+                let cr3: u64;
+                core::arch::asm!("mov {}, cr3", out(reg) cr3, options(nomem, nostack));
+                core::arch::asm!("mov cr3, {}", in(reg) cr3, options(nomem, nostack));
+            }
+        }
+    }
+    crate::platform::pc::apic::TLB_ACK_PENDING.fetch_sub(1, core::sync::atomic::Ordering::Release);
 }
 extern "C" fn ipi_eoi_rust() {
-    unsafe { crate::arch::lapic_eoi(); }
+    unsafe { crate::platform::send_eoi(); }
 }
 
 // ── ⑰ MSI Handlers (vectors 0x30..0x3F = irq 32..47) ─────────────────
@@ -848,13 +1287,7 @@ macro_rules! make_msi_handler {
 
 extern "C" fn msi_dispatch_rust(irq: u64) {
     // MSI irq 32..47 → dispatch_irq
-    unsafe { crate::irq::dispatch_irq(irq as u8); }
-}
-
-#[allow(dead_code)] // P157-fix: EOI الآن يُرسل داخل dispatch_irq — هذه الدالة لم تعد تُستخدم
-extern "C" fn msi_eoi_rust() {
-    // MSI: LAPIC EOI فقط (لا PIC)
-    unsafe { crate::arch::lapic_eoi(); }
+    crate::irq::dispatch_irq(irq as u8);
 }
 
 make_msi_handler!(msi0_entry,   32);

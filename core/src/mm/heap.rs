@@ -8,12 +8,12 @@
 // =====================================================
 // التصميم:
 //   • qet4_heap::HeapAllocator — المخصص النقي (بلا state عام)
-//   • spin::Mutex              — حماية من التزامن
+//   • qet4_sync::SpinlockIrq    — حماية من التزامن (صفر تبعيات خارجية)
 //   • irq_save/restore         — حماية من reentrancy (معالجات المقاطعات)
 //   • GlobalAlloc impl         — يُسجَّل كمخصص عام للنواة
 
 use core::alloc::{GlobalAlloc, Layout};
-use spin::Mutex;
+use crate::sync::SpinlockIrq;
 use qet4_heap::{HeapAllocator, HeapError};
 use super::vmm;
 
@@ -28,27 +28,27 @@ pub const HEAP_INITIAL_SIZE: usize = 1024 * 1024;
 /// P54-fix: تُضاف عند أول نفاد حتى MAX_HEAP_SIZE
 const HEAP_GROW_SIZE: usize = 512 * 1024;
 
-/// الحد الأقصى الكلي للكومة: 8MB (يمنع استنزاف الذاكرة المادية)
-const MAX_HEAP_SIZE: usize = 8 * 1024 * 1024;
+/// الحد الأقصى الكلي للكومة: 16MB (يمنع استنزاف الذاكرة المادية)
+const MAX_HEAP_SIZE: usize = 16 * 1024 * 1024;
 
 // ── المخصص العام ─────────────────────────────────────────────────────────────
 
-/// غلاف آمن — Mutex + تعطيل المقاطعات ضد reentrancy
+/// غلاف آمن — SpinlockIrq + تعطيل المقاطعات ضد reentrancy
 pub struct LockedAllocator {
-    inner:        Mutex<HeapAllocator>,
+    inner:        SpinlockIrq<HeapAllocator>,
     /// الحجم الكلي الحالي للكومة (أولي + grow blocks مُضافة)
     current_size: core::sync::atomic::AtomicUsize,
     /// P135-fix: قفل توسيع الكومة — يمنع نواتين من الـ Grow في نفس الوقت
     /// يحمي نافذة: قراءة current_size → ربط الصفحات → extend → تحديث current_size
-    grow_lock:    Mutex<()>,
+    grow_lock:    SpinlockIrq<()>,
 }
 
 impl LockedAllocator {
     pub const fn new() -> Self {
         LockedAllocator {
-            inner:        Mutex::new(HeapAllocator::new()),
+            inner:        SpinlockIrq::new(HeapAllocator::new()),
             current_size: core::sync::atomic::AtomicUsize::new(HEAP_INITIAL_SIZE),
-            grow_lock:    Mutex::new(()),
+            grow_lock:    SpinlockIrq::new(()),
         }
     }
 }
@@ -86,7 +86,12 @@ unsafe impl GlobalAlloc for LockedAllocator {
             let cur = self.current_size.load(core::sync::atomic::Ordering::Relaxed);
             if cur < MAX_HEAP_SIZE {
                 let grow_base = HEAP_START as usize + cur;
-                let grow_size = HEAP_GROW_SIZE.min(MAX_HEAP_SIZE - cur);
+                // P187-fix: نحسب الحجم المطلوب ونختار الأكبر من HEAP_GROW_SIZE أو حجم الطلب.
+                // الخلل: grow_size = HEAP_GROW_SIZE ثابت (512KB)، فإذا طلب المُخصّص 1MB
+                // يفشل التخصيص بعد الـ grow لأن الكتلة الجديدة أصغر من الطلب → alloc_error_handler → Panic.
+                // الحل: grow بما يكفي لتلبية الطلب الحالي على الأقل.
+                let needed = layout.size().next_power_of_two().max(HEAP_GROW_SIZE);
+                let grow_size = needed.min(MAX_HEAP_SIZE - cur);
                 let pages = grow_size / vmm::PAGE_SIZE;
                 let mut grow_ok = true;
                 let mut mapped = 0usize; // عدد الصفحات المربوطة بنجاح حتى الآن
@@ -109,10 +114,14 @@ unsafe impl GlobalAlloc for LockedAllocator {
 
                 if grow_ok {
                     self.current_size.fetch_add(grow_size, core::sync::atomic::Ordering::Relaxed);
-                    let _ = self.inner.lock().extend(grow_base, grow_size);
-                    // حاول التخصيص مجدداً بعد الـ grow
-                    self.inner.lock()
-                        .alloc(layout.size(), layout.align())
+                    // P212-fix: دمج extend+alloc تحت نفس القفل ذرياً لمنع Lost-Wakeup Race.
+                    // الخلل السابق: قفلان منفصلان (extend ثم alloc) تتيحان لنواة أخرى سرقة
+                    // الذاكرة المضافة بين إغلاق قفل extend وفتح قفل alloc → alloc تعود NULL
+                    // → alloc_error_handler → Kernel Halt رغم توفر الذاكرة.
+                    // الحل: حيازة القفل مرة واحدة وإجراء العمليتين ذرياً.
+                    let mut inner_guard = self.inner.lock();
+                    let _ = inner_guard.extend(grow_base, grow_size);
+                    inner_guard.alloc(layout.size(), layout.align())
                         .unwrap_or(core::ptr::null_mut())
                 } else {
                     // P136-fix: Rollback — فك ربط الصفحات 0..mapped وإعادة إطاراتها

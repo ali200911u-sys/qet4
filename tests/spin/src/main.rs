@@ -5,20 +5,42 @@
 //! spin — companion task للـ ABI self-test
 //!
 //! يدور في حلقة لا نهاية، يضع أنماطاً في callee-saved (r12–r15)
-//! ويتحقق منها بعد كل yield. يكشف تلوّث السجلات عبر context switch
-//! من منظور task منفصل عن input_server.
+//! ويتحقق منها بعد كل yield. يكشف تلوّث السجلات عبر context switch.
 
 #![no_std]
 #![no_main]
 
-use qet4_api as sys;
-use qet4_api::SYS_YIELD;
+use qet4_abi::syscall::{SYS_EXIT, SYS_WRITE, SYS_YIELD};
+
+#[inline(always)]
+unsafe fn sys_write(msg: &[u8]) {
+    core::arch::asm!(
+        "syscall",
+        inlateout("rax") SYS_WRITE => _,
+        in("rdi") msg.as_ptr() as u64,
+        in("rsi") msg.len() as u64,
+        out("rcx") _,
+        out("r11") _,
+        out("r8") _,
+        out("r9") _,
+        out("r10") _,
+        options(nostack),
+    );
+}
+
+#[inline(always)]
+unsafe fn sys_exit() -> ! {
+    core::arch::asm!(
+        "syscall",
+        in("rax") SYS_EXIT,
+        in("rdi") 0u64,
+        options(noreturn, nostack),
+    );
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn _start() -> ! {
     loop {
-        // وضع أنماط مميزة في callee-saved registers، ثم yield
-        // بعد العودة: نتحقق أنها لم تتغير (الكرنل يجب أن يحفظها/يستعيدها)
         let (r12, r13, r14, r15): (u64, u64, u64, u64);
         unsafe {
             core::arch::asm!(
@@ -39,14 +61,18 @@ pub extern "C" fn _start() -> ! {
             || r14 != 0xDEAD_C0DE_0014
             || r15 != 0xDEAD_C0DE_0015
         {
-            sys::write(b"[spin] FATAL: callee-saved clobbered after yield\n");
-            sys::exit();
+            unsafe {
+                sys_write(b"[spin] FATAL: callee-saved clobbered after yield\n");
+                sys_exit();
+            }
         }
     }
 }
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    sys::write(b"[spin] PANIC\n");
-    sys::exit()
+    unsafe {
+        sys_write(b"[spin] PANIC\n");
+        sys_exit();
+    }
 }

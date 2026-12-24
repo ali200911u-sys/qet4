@@ -12,7 +12,7 @@ use crate::error::CapError;
 use crate::types::{Capability, CapType};
 
 /// حجم جدول القدرات لكل عملية
-pub const CSPACE_SIZE: usize = 64;
+pub const CSPACE_SIZE: usize = 128;
 
 /// جدول قدرات عملية واحدة
 ///
@@ -35,12 +35,38 @@ impl CSpace {
         }
     }
 
+    /// تهيئة مؤشر `CSpace` غير مهيأ مباشرة في موقعه على الـ Heap بدون نسخ على المكدس
+    ///
+    /// # Safety
+    /// يجب أن يشير `ptr` إلى مساحة محاذاة وصالحة لكتابة `CSpace`.
+    pub unsafe fn init_at(ptr: *mut Self) {
+        let slots_ptr = core::ptr::addr_of_mut!((*ptr).slots) as *mut Option<Capability>;
+        for i in 0..CSPACE_SIZE {
+            slots_ptr.add(i).write(None);
+        }
+        core::ptr::addr_of_mut!((*ptr).used).write(0);
+    }
+
+    /// مسح جدول القدرات موضعياً دون تخصيص بنية مؤقتة على المكدس
+    pub fn clear(&mut self) {
+        for slot in self.slots.iter_mut() {
+            *slot = None;
+        }
+        self.used = 0;
+    }
+
+    /// قراءة قدرة مباشرة برقم المقبض المحلي (`CPtr / cap_slot`) في `O(1)`
+    #[inline]
+    pub fn get(&self, idx: usize) -> Option<&Capability> {
+        self.slots.get(idx).and_then(|s| s.as_ref())
+    }
+
     // ── المنح ─────────────────────────────────────────────────────────
 
     /// منح صلاحية — يضعها في أول خانة شاغرة
     ///
     /// # الأخطاء
-    /// - `CSpaceFull` إذا كانت الـ 64 خانة ممتلئة
+    /// - `CSpaceFull` إذا كانت الخانات ممتلئة
     pub fn grant(&mut self, cap: Capability) -> Result<usize, CapError> {
         for (i, slot) in self.slots.iter_mut().enumerate() {
             if slot.is_none() {
@@ -150,4 +176,63 @@ impl CSpace {
 
     /// الوصول للمصفوفة الخام — للإثباتات والاختبارات
     pub fn slots(&self) -> &[Option<Capability>; CSPACE_SIZE] { &self.slots }
+
+    // ── Req #4: CDT Grant & Revoke Children ──────────────────────────
+
+    /// Req #4: منح صلاحية مع تسجيل فهرس الأصل (CDT Node)
+    ///
+    /// مثل `grant()` لكن يضبط `parent_node` بالفهرس الصحيح في CSpace المانح.
+    /// يُستخدم من `sys_cap_grant` بعد اشتقاق الصلاحية.
+    ///
+    /// # المعاملات
+    /// - `cap`: الصلاحية المشتقة (بدون parent_node مضبوط بعد)
+    /// - `parent_idx`: فهرس الصلاحية الأصل في CSpace المانح
+    pub fn grant_derived(&mut self, mut cap: Capability, parent_idx: u16) -> Result<usize, CapError> {
+        cap.parent_node = Some(parent_idx);
+        self.grant(cap)
+    }
+
+    /// Req #4: إلغاء جميع الصلاحيات المشتقة من أصل معين (CDT Revocation)
+    ///
+    /// يمسح كل صلاحية في CSpace هذه التي تحمل `parent_node == Some(parent_idx)`.
+    /// يُستخدم من `sys_cap_revoke` لإلغاء الأبناء تلقائياً عند إلغاء الأصل.
+    ///
+    /// # الأمان
+    /// - لا اشتراط على cap_type أو target — الفهرس وحده يُعرّف الاشتقاق
+    /// - يُعيد عدد الصلاحيات التي أُزيلت
+    /// Req #23: إبطال خانة قدرة بمؤشرها المباشر (تُستدعى من CDT revoke)
+    pub fn revoke_slot(&mut self, slot: usize) {
+        if slot < self.slots.len() && self.slots[slot].is_some() {
+            self.slots[slot] = None;
+            self.used = self.used.saturating_sub(1);
+        }
+    }
+
+    pub fn revoke_children(&mut self, parent_idx: u16) -> usize {
+        let mut count = 0usize;
+        for slot in self.slots.iter_mut() {
+            if let Some(c) = slot {
+                if c.parent_node == Some(parent_idx) {
+                    *slot = None;
+                    self.used = self.used.saturating_sub(1);
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    /// Req #4: البحث عن فهرس صلاحية بالنوع + الهدف (لتحديد parent_idx)
+    ///
+    /// يُعيد فهرس أول صلاحية مطابقة في المصفوفة، أو None.
+    pub fn find_index(&self, cap_type: CapType, target: u64) -> Option<u16> {
+        for (i, slot) in self.slots.iter().enumerate() {
+            if let Some(c) = slot {
+                if c.cap_type == cap_type && (c.target == target || c.target == u64::MAX) {
+                    return Some(i as u16);
+                }
+            }
+        }
+        None
+    }
 }

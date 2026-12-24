@@ -18,21 +18,31 @@ SECTIONS
     {
         *(.text._start)
         *(.text .text.*)
+        *(.ltext .ltext.*)
+        . = ALIGN(4096);
     }
 
     .rodata : ALIGN(4096)
     {
         *(.rodata .rodata.*)
+        *(.lrodata .lrodata.*)
+        *(.eh_frame_hdr)
+        . = ALIGN(4096);
     }
 
     .data : ALIGN(4096)
     {
         *(.data .data.*)
+        *(.ldata .ldata.*)
+        . = ALIGN(4096);
     }
 
     .bss : ALIGN(4096)
     {
         *(.bss .bss.*)
+        *(.lbss .lbss.*)
+        *(COMMON)
+        . = ALIGN(4096);
     }
 
     /DISCARD/ :

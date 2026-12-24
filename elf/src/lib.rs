@@ -14,9 +14,15 @@ pub mod parser;
 pub mod segment;
 
 pub use error::ElfError;
-pub use header::{Elf64Header, Elf64Phdr, ELF_MAGIC, EM_X86_64, PT_LOAD};
-pub use parser::parse_elf64;
-pub use segment::{ElfInfo, LoadSegment, MAX_SEGMENTS};
+pub use header::{
+    Elf64Dyn, Elf64Header, Elf64Phdr, Elf64Rela,
+    DT_NULL, DT_RELA, DT_RELAENT, DT_RELASZ,
+    ELF_MAGIC, EM_X86_64, ET_DYN, ET_EXEC,
+    PT_DYNAMIC, PT_INTERP, PT_LOAD, PT_PHDR, PT_TLS,
+    R_AARCH64_RELATIVE, R_RISCV_RELATIVE, R_X86_64_RELATIVE,
+};
+pub use parser::{apply_pie_relative_relocs, find_dynamic_rela, parse_elf64, parse_elf64_arch, parse_elf64_pie, vaddr_to_file_offset};
+pub use segment::{DynamicSegment, ElfInfo, LoadSegment, TlsSegment, MAX_SEGMENTS};
 
 // ── اختبارات الوحدة (14 اختباراً) ────────────────────────────────────
 
@@ -246,6 +252,103 @@ mod tests {
     fn test_non_pt_load_ignored() {
         let e = ok_elf(VS, 32);
         assert!(parse_elf64(&e, VS, VE).is_ok());
+    }
+
+    #[test]
+    fn test_arch_and_exec_entry_checked() {
+        let arm = build_elf(0xB7, VS, 32, 32, 5);
+        assert!(parse_elf64_arch(&arm, VS, VE, 0xB7).is_ok());
+        assert_eq!(parse_elf64_arch(&arm, VS, VE, EM_X86_64).unwrap_err(), ElfError::WrongArchitecture);
+
+        let non_exec = build_elf(EM_X86_64, VS, 32, 32, 4); // PF_R only
+        assert_eq!(
+            parse_elf64_arch(&non_exec, VS, VE, EM_X86_64).unwrap_err(),
+            ElfError::EntryNotInExecSegment
+        );
+    }
+
+    #[test]
+    fn test_pie_et_dyn_tls_dynamic_and_rela() {
+        use core::mem::size_of;
+        let eh_sz = size_of::<Elf64Header>();
+        let ph_sz = size_of::<Elf64Phdr>();
+        let ph_count = 3usize; // PT_LOAD + PT_TLS + PT_DYNAMIC
+        let data_off = eh_sz + ph_count * ph_sz;
+        let dyn_off = data_off + 64usize;
+        let rela_off = dyn_off + 4 * size_of::<Elf64Dyn>();
+        let tls_off = rela_off + size_of::<Elf64Rela>();
+        let total = tls_off + 32;
+        let mut buf = std::vec![0u8; total];
+
+        buf[0..4].copy_from_slice(&ELF_MAGIC);
+        buf[4] = 2; buf[5] = 1; buf[6] = 1;
+        buf[16..18].copy_from_slice(&ET_DYN.to_le_bytes());
+        buf[18..20].copy_from_slice(&EM_X86_64.to_le_bytes());
+        buf[20..24].copy_from_slice(&1u32.to_le_bytes());
+        buf[24..32].copy_from_slice(&(data_off as u64).to_le_bytes()); // entry at unrelocated offset
+        buf[32..40].copy_from_slice(&(eh_sz as u64).to_le_bytes());
+        buf[52..54].copy_from_slice(&(eh_sz as u16).to_le_bytes());
+        buf[54..56].copy_from_slice(&(ph_sz as u16).to_le_bytes());
+        buf[56..58].copy_from_slice(&(ph_count as u16).to_le_bytes());
+
+        let write_ph = |b: &mut [u8], idx: usize, p_type: u32, p_flags: u32, off: u64, va: u64, fsz: u64, msz: u64, al: u64| {
+            let p = eh_sz + idx * ph_sz;
+            b[p..p+4].copy_from_slice(&p_type.to_le_bytes());
+            b[p+4..p+8].copy_from_slice(&p_flags.to_le_bytes());
+            b[p+8..p+16].copy_from_slice(&off.to_le_bytes());
+            b[p+16..p+24].copy_from_slice(&va.to_le_bytes());
+            b[p+24..p+32].copy_from_slice(&va.to_le_bytes());
+            b[p+32..p+40].copy_from_slice(&fsz.to_le_bytes());
+            b[p+40..p+48].copy_from_slice(&msz.to_le_bytes());
+            b[p+48..p+56].copy_from_slice(&al.to_le_bytes());
+        };
+
+        // 1) PT_LOAD covering [0..total) with RX
+        write_ph(&mut buf, 0, PT_LOAD, 5, 0, 0, total as u64, total as u64, 0x1000);
+        // 2) PT_TLS (8 initialized bytes, 24 bytes total in mem, align 8)
+        write_ph(&mut buf, 1, PT_TLS, 4, tls_off as u64, tls_off as u64, 8, 24, 8);
+        // 3) PT_DYNAMIC pointing to dyn_off
+        write_ph(&mut buf, 2, PT_DYNAMIC, 6, dyn_off as u64, dyn_off as u64, (4 * size_of::<Elf64Dyn>()) as u64, (4 * size_of::<Elf64Dyn>()) as u64, 8);
+
+        let write_dyn = |b: &mut [u8], idx: usize, tag: i64, val: u64| {
+            let o = dyn_off + idx * size_of::<Elf64Dyn>();
+            b[o..o+8].copy_from_slice(&tag.to_le_bytes());
+            b[o+8..o+16].copy_from_slice(&val.to_le_bytes());
+        };
+        write_dyn(&mut buf, 0, DT_RELA, rela_off as u64);
+        write_dyn(&mut buf, 1, DT_RELASZ, size_of::<Elf64Rela>() as u64);
+        write_dyn(&mut buf, 2, DT_RELAENT, size_of::<Elf64Rela>() as u64);
+        write_dyn(&mut buf, 3, DT_NULL, 0);
+
+        // One R_X86_64_RELATIVE relocation targeting (data_off + 8) with addend 0x200
+        let ro = rela_off;
+        buf[ro..ro+8].copy_from_slice(&((data_off + 8) as u64).to_le_bytes());
+        buf[ro+8..ro+16].copy_from_slice(&(R_X86_64_RELATIVE as u64).to_le_bytes());
+        buf[ro+16..ro+24].copy_from_slice(&0x200i64.to_le_bytes());
+
+        let pie_base = 0x0100_0000u64;
+        let info = parse_elf64_pie(&buf, VS, VE, EM_X86_64, Some(pie_base)).unwrap();
+        assert!(info.is_pie);
+        assert_eq!(info.pie_slide, pie_base);
+        assert_eq!(info.entry_point, pie_base + data_off as u64);
+        assert!(info.tls.present);
+        assert_eq!(info.tls.mem_size, 24);
+        assert_eq!(info.tls.vaddr, pie_base + tls_off as u64);
+        assert!(info.dynamic.present);
+
+        let mut patched: (u64, u64) = (0, 0);
+        let cnt = apply_pie_relative_relocs(&buf, &info, R_X86_64_RELATIVE, |addr, val| {
+            patched = (addr, val);
+        });
+        assert_eq!(cnt, 1);
+        assert_eq!(patched, (pie_base + (data_off + 8) as u64, pie_base + 0x200));
+
+        // Invalid ET_REL (=1) rejected
+        buf[16..18].copy_from_slice(&1u16.to_le_bytes());
+        assert_eq!(
+            parse_elf64_pie(&buf, VS, VE, EM_X86_64, Some(pie_base)).unwrap_err(),
+            ElfError::UnsupportedType
+        );
     }
 }
 

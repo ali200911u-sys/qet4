@@ -40,6 +40,13 @@ pub unsafe fn wrmsr(msr: u32, val: u64) {
     );
 }
 
+/// ضبط سجل TLS الأساسي للمستخدم (`IA32_FS_BASE` على `x86_64`)
+#[inline(always)]
+pub unsafe fn write_tls_base(base: u64) {
+    const IA32_FS_BASE: u32 = 0xC000_0100;
+    wrmsr(IA32_FS_BASE, base);
+}
+
 // ═══════════════════════════════════════════════════════════════
 //  Phase 37-A: CPUID Pre-flight Check + NX-Bit Enable
 // ═══════════════════════════════════════════════════════════════
@@ -51,8 +58,6 @@ pub struct CpuFeatures {
     pub has_fxsave:  bool,
     pub has_nx:      bool,
     pub has_x2apic:  bool,
-    pub has_smep:    bool, // P24: Supervisor Mode Execution Prevention
-    pub has_smap:    bool, // P24: Supervisor Mode Access Prevention
 }
 
 /// فحص ميزات المعالج عبر CPUID (يُستدعى مرة واحدة عند الإقلاع)
@@ -105,9 +110,18 @@ pub unsafe fn cpu_preflight() -> CpuFeatures {
         wrmsr(MSR_EFER, efer | (1 << 11)); // NXE = bit 11
     }
 
-    // P24-fix: CPUID leaf 7 (sub-leaf 0): EBX = structured extended feature flags
-    // SMEP = EBX bit 7, SMAP = EBX bit 20
-    let ebx7: u32;
+    // تفعيل FPU/SSE و الكاش و Write-Protect على كل نواة (حرج جداً للـ APs بعد SIPI)
+    {
+        let mut cr0: u64;
+        core::arch::asm!("mov {}, cr0", out(reg) cr0, options(nostack, preserves_flags));
+        cr0 &= !((1u64 << 2) | (1u64 << 29) | (1u64 << 30)); // clear EM, NW, CD
+        cr0 |= (1u64 << 1) | (1u64 << 5) | (1u64 << 16);      // set MP, NE, WP
+        core::arch::asm!("mov cr0, {}", in(reg) cr0, options(nostack, preserves_flags));
+    }
+
+    // P24-fix: CPUID leaf 7 (sub-leaf 0): EBX/ECX = structured extended feature flags
+    // SMEP = EBX bit 7, SMAP = EBX bit 20, UMIP = ECX bit 2
+    let (ebx7, ecx7): (u32, u32);
     core::arch::asm!(
         "push rbx",
         "mov eax, 7",
@@ -116,34 +130,34 @@ pub unsafe fn cpu_preflight() -> CpuFeatures {
         "mov eax, ebx",   // نقل EBX → EAX (لأن rbx محجوز بـ LLVM)
         "pop rbx",
         out("eax") ebx7,
-        lateout("ecx") _,
+        out("ecx") ecx7,
         lateout("edx") _,
         options(nostack, preserves_flags)
     );
     let has_smep = ebx7 & (1 << 7)  != 0;
     let has_smap = ebx7 & (1 << 20) != 0;
+    let has_umip = ecx7 & (1 << 2)  != 0;
 
-    // P24-fix: تفعيل SMEP + SMAP في CR4 إن كانا مدعومَين
-    // CR4.bit20 = SMEP: النواة لا تُنفّذ كود من صفحات User (Ring 0 → PF إذا حاول)
-    // CR4.bit21 = SMAP: النواة لا تقرأ/تكتب صفحات User إلا بـ stac/clac صريح
-    //
-    // P70-fix: SMAP مُعطَّل مؤقتاً لحين بناء طبقة copy_from_user / copy_to_user
-    // السبب: نداءات النظام الحالية تصل لذاكرة المستخدم مباشرة بدون stac/clac
-    // على معالجات Haswell+ و Zen+، تفعيل SMAP بدون stac يسبب #PF فوري عند أول syscall
-    // SMEP آمن: النواة لا تحتاج تعليمات خاصة لمنع تنفيذ كود المستخدم
-    if has_smep || has_smap {
+    // CR4 setup: SSE/FXSAVE (bits 9..10) + SMEP (bit 20) + SMAP (bit 21) + UMIP (bit 11)
+    {
         let cr4: u64;
         core::arch::asm!("mov {}, cr4", out(reg) cr4, options(nostack, preserves_flags));
         let mut new_cr4 = cr4;
-        if has_smep { new_cr4 |= 1u64 << 20; } // SMEP — آمن للتفعيل
-        // SMAP (bit21): لا يُفعَّل — بانتظار طبقة copy_from_user/copy_to_user
-        // if has_smap { new_cr4 |= 1u64 << 21; } // SMAP — P70-fix: مُعطَّل
+        if has_fxsave {
+            new_cr4 |= (1u64 << 9) | (1u64 << 10); // CR4.OSFXSR | CR4.OSXMMEXCPT
+        }
+        if has_umip { new_cr4 |= 1u64 << 11; }     // UMIP — blocks SGDT/SIDT/SLDT from Ring 3
+        if has_smep { new_cr4 |= 1u64 << 20; }     // SMEP
+        if has_smap {
+            new_cr4 |= 1u64 << 21;                 // SMAP
+            SMAP_ENABLED.store(true, core::sync::atomic::Ordering::Relaxed);
+        }
         if new_cr4 != cr4 {
             core::arch::asm!("mov cr4, {}", in(reg) new_cr4, options(nostack, preserves_flags));
         }
     }
 
-    CpuFeatures { has_apic, has_fxsave, has_nx, has_x2apic, has_smep, has_smap }
+    CpuFeatures { has_apic, has_fxsave, has_nx, has_x2apic }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -153,11 +167,8 @@ pub unsafe fn cpu_preflight() -> CpuFeatures {
 /// رقم IA32_PAT MSR
 const MSR_IA32_PAT: u32 = 0x0277;
 
-/// أنواع ذاكرة PAT
-const PAT_WB:  u8 = 0x06; // Write-Back (الافتراضي)
+/// نوع ذاكرة PAT المطلوب: Write-Combining
 const PAT_WC:  u8 = 0x01; // Write-Combining
-const PAT_UC:  u8 = 0x00; // Uncacheable
-const PAT_WP:  u8 = 0x05; // Write-Protect
 
 /// تفعيل Write-Combining في PAT index 2
 ///
@@ -226,12 +237,6 @@ pub unsafe fn irq_enable() {
     core::arch::asm!("sti", options(nostack, preserves_flags));
 }
 
-/// تعطيل المقاطعات — صريحة (ليس save/restore)
-#[inline(always)]
-pub unsafe fn irq_disable() {
-    core::arch::asm!("cli", options(nostack, preserves_flags));
-}
-
 /// إيقاف المعالج حتى المقاطعة التالية
 #[inline(always)]
 pub unsafe fn halt() {
@@ -242,6 +247,138 @@ pub unsafe fn halt() {
 #[inline(always)]
 pub unsafe fn idle() {
     core::arch::asm!("sti", "hlt");
+}
+
+#[inline(always)]
+pub fn spin_hint() {
+    core::hint::spin_loop();
+}
+
+#[inline(always)]
+pub fn memory_barrier() {
+    unsafe { core::arch::asm!("mfence", options(nostack, preserves_flags, readonly)); }
+}
+
+static SMAP_ENABLED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+#[inline(always)]
+pub unsafe fn user_access_begin() {
+    if SMAP_ENABLED.load(core::sync::atomic::Ordering::Relaxed) {
+        core::arch::asm!("stac", options(nomem, nostack));
+    }
+}
+
+#[inline(always)]
+pub unsafe fn user_access_end() {
+    if SMAP_ENABLED.load(core::sync::atomic::Ordering::Relaxed) {
+        core::arch::asm!("clac", options(nomem, nostack));
+    }
+}
+
+#[inline(always)]
+pub unsafe fn speculation_barrier() {
+    core::arch::asm!("lfence", options(nomem, nostack, preserves_flags));
+}
+
+#[inline(always)]
+pub fn read_timestamp() -> u64 {
+    let lo: u32;
+    let hi: u32;
+    unsafe {
+        core::arch::asm!(
+            "lfence",
+            "rdtsc",
+            out("eax") lo,
+            out("edx") hi,
+            options(nostack, nomem),
+        );
+    }
+    ((hi as u64) << 32) | (lo as u64)
+}
+
+#[inline(always)]
+pub fn current_task_slot() -> usize {
+    let slot: u64;
+    unsafe {
+        core::arch::asm!(
+            "mov {}, qword ptr gs:[32]",
+            out(reg) slot,
+            options(nostack, preserves_flags, readonly),
+        );
+    }
+    slot as usize
+}
+
+pub unsafe fn hw_random_u64() -> Option<u64> {
+    let ecx1: u32;
+    core::arch::asm!(
+        "push rbx",
+        "mov eax, 1",
+        "cpuid",
+        "pop rbx",
+        out("ecx") ecx1,
+        lateout("eax") _,
+        lateout("edx") _,
+        options(nostack, preserves_flags)
+    );
+    if ecx1 & (1 << 30) == 0 {
+        return None;
+    }
+    for _ in 0..10 {
+        let mut val: u64;
+        let mut ok: u8;
+        core::arch::asm!(
+            "rdrand {val}",
+            "setc {ok}",
+            val = out(reg) val,
+            ok = out(reg_byte) ok,
+            options(nostack, nomem),
+        );
+        if ok != 0 && val != 0 {
+            return Some(val);
+        }
+    }
+    None
+}
+
+pub unsafe fn hw_seed_u64() -> Option<u64> {
+    let ebx7: u32;
+    core::arch::asm!(
+        "push rbx",
+        "mov eax, 7",
+        "xor ecx, ecx",
+        "cpuid",
+        "mov eax, ebx",
+        "pop rbx",
+        out("eax") ebx7,
+        lateout("ecx") _,
+        lateout("edx") _,
+        options(nostack, preserves_flags)
+    );
+    if ebx7 & (1 << 18) == 0 {
+        return None;
+    }
+    for _ in 0..10 {
+        let mut val: u64;
+        let mut ok: u8;
+        core::arch::asm!(
+            "rdseed {val}",
+            "setc {ok}",
+            val = out(reg) val,
+            ok = out(reg_byte) ok,
+            options(nostack, nomem),
+        );
+        if ok != 0 && val != 0 {
+            return Some(val);
+        }
+    }
+    None
+}
+
+pub unsafe fn init_dma_cache_attrs() {
+    const PAT_MSR: u32 = 0x277;
+    const PAT_VALUE: u64 = 0x0001_0406_0007_0406;
+    wrmsr(PAT_MSR, PAT_VALUE);
 }
 
 /// تحديث مكدس النواة في TSS + Per-CPU
@@ -306,10 +443,25 @@ pub unsafe fn set_kernel_stack(top: u64) {
 #[unsafe(naked)]
 pub unsafe extern "C" fn user_trampoline() -> ! {
     core::arch::naked_asm!(
+        // P186-fix: تعطيل المقاطعات صراحةً قبل swapgs.
+        // السبب: بعد context_switch popfq يُبقي IF=0 (أصبح 0x002)،
+        // لكن cli صريح يضمن عدم وصول مقاطعة عند GS=0 بين swapgs و iretq.
+        "cli",
+        // Complete deferred context_switch handoff for the previous task while IF=0 and GS=kernel.
+        "call {finish_switch}",
+        // P196-fix: تعريف نافذة الترامبولين الحرجة ليتمكن nmi_handler من رصدها.
+        // NMI غير قابلة للحجب بـ cli — أي NMI تقع بين swapgs و iretq ترى CS.RPL=0
+        // بينما GS قد تبدّل بالفعل → Confused Deputy يقرأ GS من فضاء المستخدم.
+        // nmi_handler يفحص in_trampoline_window ويُنفّذ swapgs إذا كان RIP في هذه النافذة.
+        ".global trampoline_window_begin",
+        "trampoline_window_begin:",
         // ── إعادة ضبط GS invariant ──
+        // P186-fix: نقل swapgs بعد cli مباشرة وقبل iretq حصراً.
         // الثابت بعد إصلاح P8:
         //   وضع النواة: GS_BASE = percpu_addr
         //   وضع المستخدم: GS_BASE = 0, KERNEL_GS_BASE = percpu_addr
+        // نافذة الخطر: بين swapgs وiretq (GS=0 والمعالج في Ring 0).
+        // iretq تُفعّل IF=1 من الإطار (0x202) عند الانتقال لـ Ring 3 آمناً.
         "swapgs",
         // بناء إطار iretq (5 عناصر، كل عنصر 8 بايت)
         "push 0x1B",         // SS = USER_DS (0x18 | 3)
@@ -325,6 +477,7 @@ pub unsafe extern "C" fn user_trampoline() -> ! {
         "xor edx, edx",
         "xor esi, esi",
         "xor edi, edi",
+        "xor ebp,  ebp", // P221-fix: تصفير RBP — كان ينقصه! يحمل عنوان مكدس النواة → تسريب KASLR
         "xor r8d,  r8d",
         "xor r9d,  r9d",
         "xor r10d, r10d",
@@ -334,5 +487,8 @@ pub unsafe extern "C" fn user_trampoline() -> ! {
         "xor r14d, r14d",
         "xor r15d, r15d",
         "iretq",
+        ".global trampoline_window_end",
+        "trampoline_window_end:",
+        finish_switch = sym crate::sched::finish_task_switch,
     );
 }

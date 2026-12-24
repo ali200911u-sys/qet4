@@ -135,11 +135,11 @@ mod tests {
     #[test]
     fn test_table_full_rejected() {
         let mut table = make_table();
-        // ملء الجدول (31 عملية + Idle = 32)
-        for i in 0..31 {
+        // ملء الجدول ((MAX_TASKS - 1) عملية + Idle = MAX_TASKS)
+        for i in 0..(MAX_TASKS - 1) {
             table.spawn(8, i as u64 * 0x1000, 0x100).unwrap();
         }
-        // العملية الـ 33 يجب أن تُرفض
+        // العملية الإضافية بعد الامتلاء يجب أن تُرفض
         let result = table.spawn(8, 0xFF000, 0x100);
         assert_eq!(result, Err(SchedError::TableFull));
     }

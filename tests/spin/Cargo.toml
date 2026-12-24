@@ -9,7 +9,7 @@ name = "spin"
 path = "src/main.rs"
 
 [dependencies]
-qet4_api = { path = "../../qet4_api" }
+qet4_abi = { path = "../../abi" }
 
 [profile.dev]
 panic = "abort"

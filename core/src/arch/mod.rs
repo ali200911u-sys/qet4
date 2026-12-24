@@ -2,10 +2,14 @@
 // Copyright (c) 2026 Qtoom (شركة كتوم) & Ameen (المهندس أمين). All rights reserved.
 // Qet4 Microkernel — View-Only Transparency License.
 
-#![allow(dead_code, unused_imports, unused_variables, unused_mut, unused_unsafe)]
-// ── واجهة Architecture الموحّدة ────────────────────────
-//
-// بقية النواة تستورد من هنا فقط — لا arch::x86_64:: مباشرة
+
+//! واجهة CPU Architecture الموحّدة — العقد الوحيد بين قلب النواة والمعالج.
+//!
+//! كل معالج جديد يضيف فقط مجلد `core/src/arch/<cpu>/` يحوي 4 ملفات قصيرة:
+//!   - `mod.rs`     (التهيئة، المقاطعات، SMP، الثوابت)
+//!   - `cpu.rs`     (CLI/STI/HALT، SMAP/PAN/SUM، الحواجز، العشوائية، الطابع الزمني)
+//!   - `mmu.rs`     (جذر الصفحات، TLB، تشفير/قراءة PTE، نافذة المستخدم)
+//!   - `context.rs` (CpuContext، ArchContext، context_switch، user_trampoline)
 
 #[cfg(target_arch = "x86_64")]
 pub mod x86_64;
@@ -17,92 +21,60 @@ pub mod aarch64;
 #[cfg(target_arch = "aarch64")]
 pub use aarch64 as current;
 
-// ── واجهة CPU ────────────────────────────────────────────
-pub use current::cpu::{irq_save, irq_restore, irq_enable, irq_disable, halt, idle, set_kernel_stack, user_trampoline};
+#[cfg(target_arch = "riscv64")]
+pub mod riscv64;
+#[cfg(target_arch = "riscv64")]
+pub use riscv64 as current;
 
-// ── واجهة MMU ────────────────────────────────────────────
-pub use current::mmu::{user_root, set_user_root, flush, fault_addr};
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "riscv64")))]
+compile_error!("Unsupported target_arch — add a compact folder under core/src/arch/<cpu>/");
 
-// ── واجهة المقاطعات ────────────────────────────────────
-/// إرسال EOI — يُفوّض للمتحكم الخاص بالمعمارية (PIC/GIC)
-pub unsafe fn eoi(irq: u8) { unsafe { current::eoi(irq) } }
-
-/// إرسال LAPIC EOI فقط — للـ APIC Timer وIPI handlers على APs
-pub unsafe fn lapic_eoi() { unsafe { current::lapic_eoi() } }
-
-// ── واجهة SMP ────────────────────────────────────────────
-/// تشغيل Application Processors — يُستدعى بعد sched::init()
-pub unsafe fn init_smp(rsdp_phys: u64) { unsafe { current::init_smp(rsdp_phys); } }
-
-/// عدد الأنوية النشطة (BSP + APs)
-pub fn cpu_count() -> usize { current::cpu_count() }
-
-/// رقم النواة الحالية (LAPIC ID)
-#[inline]
-pub fn current_cpu_id() -> u64 { unsafe { current::apic::current_cpu_id() as u64 } }
-
-/// P122-fix: رقم النواة المنطقي الحالي (Logical CPU Index 0..MAX_CPUS-1)
-/// يترجم Hardware LAPIC ID → Logical index عبر APIC_TO_LOGICAL table (P51-fix).
-/// يجب استخدام هذه الدالة بدلاً من current_cpu_id() كفهرس في مصفوفات PER_CPU_DATA.
-/// على المنصات التي APIC IDs غير متسلسلة (AMD EPYC, HyperThreading)، current_cpu_id()
-/// قد تُعيد 2, 4, 8, ... بينما PER_CPU_DATA محجوزة بالفهارس المنطقية 0, 1, 2, ...
-#[inline]
-pub fn current_logical_cpu_id() -> usize {
-    let hw_id = unsafe { current::apic::current_cpu_id() };
-    current::smp::apic_id_to_logical(hw_id)
-}
-
-/// قراءة current_slot الخاص بـ AP من PerCpu (إصلاح P11)
-/// يُستخدم من ap_schedule لتجنب CURRENT العالمي
-#[inline]
-pub fn get_ap_current_slot(cpu_id: usize) -> usize {
-    unsafe {
-        use current::percpu::PER_CPU_DATA;
-        use current::acpi::MAX_CPUS;
-        if cpu_id < MAX_CPUS {
-            PER_CPU_DATA[cpu_id].current_slot as usize
-        } else {
-            0
-        }
-    }
-}
-
-/// تحديث current_slot الخاص بـ AP في PerCpu (إصلاح P11)
-#[inline]
-pub fn set_ap_current_slot(cpu_id: usize, slot: usize) {
-    unsafe {
-        use current::percpu::PER_CPU_DATA;
-        use current::acpi::MAX_CPUS;
-        if cpu_id < MAX_CPUS {
-            PER_CPU_DATA[cpu_id].current_slot = slot as u64;
-        }
-    }
-}
-
-
-/// تهيئة مبكرة للمعمارية (Serial/UART) — بديل arch::current::early_init()
-#[inline]
-pub fn early_init() { unsafe { current::early_init(); } }
-
-/// تهيئة المعمارية بعد heap (مكدسات النواة، TSS، percpu) — بديل arch::current::init()
-#[inline]
-pub unsafe fn init(kstack_top: u64) { unsafe { current::init(kstack_top); } }
-
-/// تهيئة جدول المقاطعات — بديل arch::current::idt::init()
-#[inline]
-pub fn init_interrupts() { current::idt::init(); }
-
-/// Early Boot Console — يُخفي اسم VgaTextOutput الخاص بـ x86
-pub use current::VgaTextOutput as EarlyConsole;
-
-/// Early Serial — يُخفي اسم arch::current::serial::Serial
-pub use current::serial::Serial as EarlySerial;
-
-// ── سياق المعمارية لكل عملية ────────────────────────────
-pub use current::context::ArchContext;
-pub use current::context::CpuContext;
-pub use current::context::build_initial_context;
-
-// ── ثوابت Architecture ──────────────────────────────────
+// ── ثوابت المعمارية ──────────────────────────────────────────────────────────
 pub const ELF_MACHINE: u16 = current::ELF_MACHINE;
+pub const ELF_REL_RELATIVE: u32 = current::ELF_REL_RELATIVE;
 
+// ── واجهة CPU ────────────────────────────────────────────────────────────────
+pub use current::cpu::{
+    cpu_preflight,
+    irq_save, irq_restore, irq_enable,
+    halt, idle, memory_barrier,
+    user_access_begin, user_access_end, speculation_barrier,
+    set_kernel_stack,
+    read_timestamp, hw_random_u64, hw_seed_u64,
+    init_dma_cache_attrs, current_task_slot, write_tls_base,
+};
+#[cfg(target_arch = "x86_64")]
+pub use current::cpu::spin_hint;
+
+// ── واجهة MMU ────────────────────────────────────────────────────────────────
+pub use current::mmu::{
+    user_root, set_user_root, flush,
+    PTE_WRITABLE, PTE_USER, PTE_PCD, PTE_NO_EXEC,
+    PTE_WC, PTE_SHM, PTE_COW, PAGE_SIZE,
+    pte_addr, pte_present, pte_is_writable, pte_make_writable_flags,
+    pte_extract_flags,
+    allocate_user_root_shell, free_user_root_shell,
+    get_mapped_pte, get_mapped_phys, virt_to_phys,
+    update_page_flags_in, set_page_flags_in, update_pte_in,
+    map_page_in, unmap_page_in,
+};
+#[cfg(target_arch = "x86_64")]
+pub use current::mmu::{PTE_PRESENT, fault_addr};
+#[cfg(not(target_arch = "x86_64"))]
+pub use current::mmu::flush_all;
+
+// ── سياق المعمارية وتبديل المهام ────────────────────────────────────────────
+pub use current::context::{
+    ArchContext, CpuContext, build_initial_context,
+    context_switch, init_fpu_subsystem,
+    apply_signal_restore, dummy_arch_ctx_save_ptr,
+};
+
+// ── التهيئة ودورة حياة المعالج و SMP ──────────────────────────────────────────
+pub use current::{
+    early_init, init, init_interrupts, post_mm_init,
+    init_smp, cpu_count,
+    current_logical_cpu_id,
+    get_ap_current_slot, set_ap_current_slot,
+    has_1gb_pages, unmap_boot_low_half,
+};

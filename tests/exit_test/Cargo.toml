@@ -1,0 +1,20 @@
+[package]
+name = "exit_test"
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Custom"
+
+[[bin]]
+name = "exit_test"
+path = "src/main.rs"
+
+[dependencies]
+qet4_abi = { path = "../../abi" }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true

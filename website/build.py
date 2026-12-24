@@ -1269,10 +1269,12 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
     flex: 1;
     display: flex;
     overflow: auto;
-    font-family: 'JetBrains Mono', monospace;
+    font-family: 'JetBrains Mono', 'Cairo', monospace, sans-serif !important;
     font-size: 13.5px;
     line-height: 1.6;
     background: #181824;
+    direction: ltr !important;
+    text-align: left !important;
     user-select: none !important;
     -webkit-user-select: none !important;
     -moz-user-select: none !important;
@@ -1284,7 +1286,11 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
 .vsc-line-numbers {
     padding: 0.75rem 0.6rem 0.75rem 0.5rem;
     color: #475569;
-    text-align: right;
+    text-align: right !important;
+    direction: ltr !important;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13.5px;
+    line-height: 1.6;
     user-select: none !important;
     -webkit-user-select: none !important;
     -moz-user-select: none !important;
@@ -1311,20 +1317,63 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
     color: #38bdf8;
     font-weight: 800;
 }
-.vsc-code-pre, #vscCodeDisplay {
-    margin: 0;
-    padding: 0.75rem 1rem;
-    flex: 1;
-    overflow-x: auto;
-    white-space: pre;
+.vsc-code-pre {
+    margin: 0 !important;
+    padding: 0.75rem 1rem !important;
+    flex: 1 !important;
+    overflow-x: auto !important;
+    white-space: pre !important;
+    background: transparent !important;
+    border: none !important;
     color: #e2e8f0;
+    direction: ltr !important;
+    text-align: left !important;
+    unicode-bidi: isolate !important;
     user-select: none !important;
     -webkit-user-select: none !important;
     -moz-user-select: none !important;
     -ms-user-select: none !important;
 }
-[data-theme="light"] .vsc-code-pre, [data-theme="light"] #vscCodeDisplay {
+[data-theme="light"] .vsc-code-pre {
     color: #1e293b;
+}
+#vscCodeDisplay {
+    display: block !important;
+    background: transparent !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    font-family: 'JetBrains Mono', 'Cairo', monospace, sans-serif !important;
+    font-size: 13.5px !important;
+    line-height: 1.6 !important;
+    white-space: pre !important;
+    direction: ltr !important;
+    text-align: left !important;
+    unicode-bidi: isolate !important;
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    -moz-user-select: none !important;
+    -ms-user-select: none !important;
+}
+#vscCodeViewer * {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    -moz-user-select: none !important;
+    -ms-user-select: none !important;
+}
+#vscCodeViewer ::selection {
+    background: transparent !important;
+    color: inherit !important;
+}
+.vsc-code-line {
+    display: inline-block;
+    width: 100%;
+    direction: ltr !important;
+    text-align: left !important;
+    unicode-bidi: isolate !important;
+}
+.vsc-code-line.highlighted {
+    background: rgba(56, 189, 248, 0.15);
 }
 
 /* شاشة الحجب الداخلية للكود غير الموافق عليه */
@@ -1378,57 +1427,60 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
     box-shadow: 0 25px 60px rgba(0, 0, 0, 0.25);
 }
 .license-modal-header {
-    padding: 1.25rem 1.75rem;
+    padding: 0.85rem 1.35rem;
     background: rgba(15, 23, 42, 0.85);
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     display: flex;
     align-items: center;
-    gap: 1.15rem;
+    gap: 1rem;
 }
 [data-theme="light"] .license-modal-header {
     background: #f8fafc;
     border-bottom-color: #e2e8f0;
 }
 .license-modal-icon {
-    width: 48px;
-    height: 48px;
-    border-radius: 12px;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
     background: rgba(56, 189, 248, 0.15);
     border: 1px solid rgba(56, 189, 248, 0.3);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 1.6rem;
+    font-size: 1.35rem;
     flex-shrink: 0;
 }
 .license-modal-title-wrap h3 {
     margin: 0;
-    font-size: 1.18rem;
+    font-size: 1.08rem;
     font-weight: 800;
     color: var(--text-primary);
 }
 .license-modal-title-wrap p {
-    margin: 0.25rem 0 0;
-    font-size: 0.82rem;
+    margin: 0.2rem 0 0;
+    font-size: 0.78rem;
     color: var(--text-secondary);
 }
 .license-modal-body {
-    padding: 1.25rem 1.75rem;
+    padding: 0.75rem 1.35rem;
     overflow-y: auto;
-    font-size: 0.88rem;
-    line-height: 1.7;
+    font-size: 0.84rem;
+    line-height: 1.5;
     color: var(--text-secondary);
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 0.55rem;
+    min-height: 0;
 }
 .license-warning-card {
     background: rgba(245, 158, 11, 0.08);
     border: 1px solid rgba(245, 158, 11, 0.25);
-    border-radius: 8px;
-    padding: 0.85rem 1.15rem;
+    border-radius: 6px;
+    padding: 0.45rem 0.85rem;
     color: #f1f5f9;
-    font-size: 0.86rem;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    flex-shrink: 0;
 }
 [data-theme="light"] .license-warning-card {
     background: rgba(245, 158, 11, 0.06);
@@ -1440,7 +1492,8 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
 .license-rules-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0.75rem;
+    gap: 0.45rem;
+    flex-shrink: 0;
 }
 @media (max-width: 640px) {
     .license-rules-grid { grid-template-columns: 1fr; }
@@ -1448,9 +1501,10 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
 .license-rule-item {
     background: rgba(255, 255, 255, 0.03);
     border: 1px solid rgba(255, 255, 255, 0.06);
-    border-radius: 8px;
-    padding: 0.65rem 0.85rem;
-    font-size: 0.8rem;
+    border-radius: 6px;
+    padding: 0.4rem 0.7rem;
+    font-size: 0.75rem;
+    line-height: 1.35;
 }
 [data-theme="light"] .license-rule-item {
     background: #f8fafc;
@@ -1459,56 +1513,76 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
 .license-rule-item strong {
     display: block;
     color: var(--text-primary);
-    margin-bottom: 0.2rem;
+    margin-bottom: 0.15rem;
 }
 .license-scroll-box {
-    max-height: 190px;
-    overflow-y: auto;
-    background: #090d16;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    min-height: 170px;
+    height: 185px;
+    flex-shrink: 0;
+    overflow-y: scroll;
+    background: #050811;
+    border: 1.5px solid rgba(56, 189, 248, 0.25);
     border-radius: 8px;
-    padding: 0.85rem 1rem;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.75rem;
-    line-height: 1.6;
-    color: #94a3b8;
+    padding: 0.75rem 1rem;
+    font-family: 'JetBrains Mono', 'Cairo', monospace, sans-serif;
+    font-size: 0.78rem;
+    line-height: 1.65;
+    color: #cbd5e1;
     white-space: pre-wrap;
+    word-break: break-word;
     user-select: none;
-    direction: ltr;
-    text-align: left;
+    unicode-bidi: plaintext;
+    direction: rtl;
+    text-align: right;
+    box-sizing: border-box;
 }
 [data-theme="light"] .license-scroll-box {
-    background: #f1f5f9;
+    background: #f8fafc;
     border-color: #cbd5e1;
-    color: #334155;
+    color: #1e293b;
+}
+.license-scroll-box::-webkit-scrollbar {
+    width: 8px;
+}
+.license-scroll-box::-webkit-scrollbar-track {
+    background: rgba(15, 23, 42, 0.6);
+    border-radius: 4px;
+}
+.license-scroll-box::-webkit-scrollbar-thumb {
+    background: #0284c7;
+    border-radius: 4px;
+}
+.license-scroll-box::-webkit-scrollbar-thumb:hover {
+    background: #38bdf8;
 }
 .license-consent-check {
     display: flex;
     align-items: flex-start;
-    gap: 0.75rem;
-    padding: 0.85rem 1.15rem;
+    gap: 0.65rem;
+    padding: 0.55rem 0.85rem;
     background: rgba(56, 189, 248, 0.06);
     border: 1px solid rgba(56, 189, 248, 0.25);
-    border-radius: 8px;
+    border-radius: 6px;
     cursor: pointer;
     user-select: none;
+    flex-shrink: 0;
 }
 .license-consent-check input[type="checkbox"] {
-    margin-top: 0.25rem;
+    margin-top: 0.15rem;
     accent-color: #38bdf8;
-    width: 18px;
-    height: 18px;
+    width: 17px;
+    height: 17px;
     cursor: pointer;
     flex-shrink: 0;
 }
 .license-consent-check span {
-    font-size: 0.82rem;
+    font-size: 0.76rem;
     font-weight: 600;
     color: var(--text-primary);
-    line-height: 1.5;
+    line-height: 1.45;
 }
 .license-modal-footer {
-    padding: 1rem 1.75rem;
+    padding: 0.75rem 1.35rem;
     background: rgba(15, 23, 42, 0.85);
     border-top: 1px solid rgba(255, 255, 255, 0.08);
     display: flex;
@@ -1571,7 +1645,12 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
 .syn-fn { color: #818cf8; font-weight: 600; }
 .syn-str { color: #4ade80; }
 .syn-num { color: #fbbf24; }
-.syn-cmt { color: #64748b; font-style: italic; }
+.syn-cmt {
+    color: #64748b;
+    font-style: normal !important;
+    direction: ltr !important;
+    unicode-bidi: isolate !important;
+}
 .syn-macro { color: #c084fc; font-weight: 600; }
 .syn-attr { color: #e879f9; }
 .syn-asm { color: #38bdf8; font-weight: 700; }
@@ -1995,7 +2074,7 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
         card_tags = "".join(f'<span class="tag-pill">{html.escape(t)}</span>' for t in doc.get("tags", []))
         search_blob = html.escape(f"{doc['title']} {doc['crate']} {doc.get('subtitle', '')} {doc.get('desc', '')}")
         c_html = (
-            f'<a href="#docs/{doc["slug"]}" class="doc-card" id="card-{doc["id"]}" data-search="{search_blob}">\n'
+            f'<a href="/docs/{doc["slug"]}" data-route="docs/{doc["slug"]}" class="doc-card" id="card-{doc["id"]}" data-search="{search_blob}">\n'
             f'    <div class="card-top">\n'
             f'        <span class="card-num">#{doc["num"]}</span>\n'
             f'        <span class="card-crate">{doc["crate"]}</span>\n'
@@ -2027,10 +2106,10 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
             f'        </div>\n'
             f'        <span class="m-tag m-tag-{ms["tag"]}">{ms["tag_label"]}</span>\n'
             f'    </div>\n'
-            f'    <h3 class="m-title"><a href="#milestones/{mid}" class="m-title-link">{ms["title"]}</a></h3>\n'
+            f'    <h3 class="m-title"><a href="/milestones/{mid}" data-route="milestones/{mid}" class="m-title-link">{ms["title"]}</a></h3>\n'
             f'    <p class="m-summary">{ms["summary"]}</p>\n'
             f'    <div class="m-card-footer">\n'
-            f'        <a href="#milestones/{mid}" class="m-link">قراءة التفاصيل والتقرير الهندسي ←</a>\n'
+            f'        <a href="/milestones/{mid}" data-route="milestones/{mid}" class="m-link">قراءة التفاصيل والتقرير الهندسي ←</a>\n'
             f'    </div>\n'
             f'</article>'
         )
@@ -2047,7 +2126,7 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
 
         toc_items = art.get("toc_items", [])
         if toc_items:
-            toc_li = [f'<li class="doc-toc-item"><a href="#articles/{aslug}#{t["id"]}" class="doc-toc-link">{clean_inline_markdown(t["title"])}</a></li>' for t in toc_items]
+            toc_li = [f'<li class="doc-toc-item"><a href="/articles/{aslug}#{t["id"]}" data-route="articles/{aslug}#{t["id"]}" class="doc-toc-link">{clean_inline_markdown(t["title"])}</a></li>' for t in toc_items]
             art_toc_html = '<nav class="doc-toc-nav"><ul class="doc-toc-list">\n' + "\n".join(toc_li) + '\n</ul></nav>'
         else:
             art_toc_html = '<p class="doc-toc-empty">نهاية التحليل</p>'
@@ -2078,9 +2157,9 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
             f'            <span>⏱️ {art.get("reading_time", "5 دقائق")}</span>\n'
             f'        </div>\n'
             f'    </div>\n'
-            f'    <h3 class="article-card-h3"><a href="#articles/{aslug}" style="color: inherit; text-decoration: none;">{art["title"]}</a></h3>\n'
+            f'    <h3 class="article-card-h3"><a href="/articles/{aslug}" data-route="articles/{aslug}" style="color: inherit; text-decoration: none;">{art["title"]}</a></h3>\n'
             f'    <p class="article-card-p">{art.get("desc", "")}</p>\n'
-            f'    <a href="#articles/{aslug}" class="article-card-readmore">\n'
+            f'    <a href="/articles/{aslug}" data-route="articles/{aslug}" class="article-card-readmore">\n'
             f'        <span>قراءة التحليل المعماري بالكامل</span>\n'
             f'        <span class="btn-arrow">←</span>\n'
             f'    </a>\n'
@@ -2106,7 +2185,7 @@ def build_single_file_bundle(docs_metadata_list, milestones_json_list, milestone
 
         toc_items = doc.get("toc_items", [])
         if toc_items:
-            toc_li = [f'<li class="doc-toc-item"><a href="#docs/{doc["slug"]}#{t["id"]}" class="doc-toc-link">{clean_inline_markdown(t["title"])}</a></li>' for t in toc_items]
+            toc_li = [f'<li class="doc-toc-item"><a href="/docs/{doc["slug"]}#{t["id"]}" data-route="docs/{doc["slug"]}#{t["id"]}" class="doc-toc-link">{clean_inline_markdown(t["title"])}</a></li>' for t in toc_items]
             toc_html = '<nav class="doc-toc-nav"><ul class="doc-toc-list">\n' + "\n".join(toc_li) + '\n</ul></nav>'
         else:
             toc_html = '<p class="doc-toc-empty">نهاية التوثيق المعماري</p>'
@@ -2341,21 +2420,30 @@ function getFileLanguage(path) {{
 }}
 
 function highlightVscCode(code, lang) {{
+    if (!code) return '';
     let safe = code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     if (lang === 'rust') {{
-        safe = safe.replace(/(\\/\\/[^\\n]*)/g, '<span class="syn-cmt">$1</span>');
-        safe = safe.replace(/(#!?\\[[^\\]]+\\])/g, '<span class="syn-attr">$1</span>');
-        safe = safe.replace(/("(?:\\\\.|[^"\\\\])*")/g, '<span class="syn-str">$1</span>');
-        safe = safe.replace(/\\b(pub|fn|struct|enum|impl|trait|unsafe|mut|let|match|const|static|where|use|mod|type|return|if|else|loop|while|for|in|as|ref|move|dyn|async|await|extern|crate)\\b/g, '<span class="syn-kw">$1</span>');
-        safe = safe.replace(/\\b(u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|isize|bool|char|str|Option|Result|Some|None|Ok|Err|Self|SpinlockIrq|Task|PageTable|CSpace|Capability|Endpoint|PMM|VMM)\\b/g, '<span class="syn-type">$1</span>');
-        safe = safe.replace(/\\b(0x[0-9a-fA-F_]+|0b[01_]+|\\d+)\\b/g, '<span class="syn-num">$1</span>');
-        safe = safe.replace(/\\b([a-zA-Z0-9_]+!)/g, '<span class="syn-macro">$1</span>');
+        const rustToken = /(\\/\\/[^\\n]*)|(\"(?:\\\\.|[^\"\\\\])*\")|(#!?\\[[^\\]\\r\\n]+\\])|\\b(pub|fn|struct|enum|impl|trait|unsafe|mut|let|match|const|static|where|use|mod|type|return|if|else|loop|while|for|in|as|ref|move|dyn|async|await|extern|crate)\\b|\\b(u8|u16|u32|u64|u128|usize|i8|i16|i32|i64|isize|bool|char|str|Option|Result|Some|None|Ok|Err|Self|SpinlockIrq|Task|PageTable|CSpace|Capability|Endpoint|PMM|VMM)\\b|\\b(0x[0-9a-fA-F_]+|0b[01_]+|\\d+)\\b|\\b([a-zA-Z0-9_]+!)/g;
+        return safe.replace(rustToken, (m, cmt, str, attr, kw, type, num, mac) => {{
+            if (cmt) return '<span class="syn-cmt" dir="ltr">&lrm;' + m + '&lrm;</span>';
+            if (str) return '<span class="syn-str">' + m + '</span>';
+            if (attr) return '<span class="syn-attr">' + m + '</span>';
+            if (kw) return '<span class="syn-kw">' + m + '</span>';
+            if (type) return '<span class="syn-type">' + m + '</span>';
+            if (num) return '<span class="syn-num">' + m + '</span>';
+            if (mac) return '<span class="syn-macro">' + m + '</span>';
+            return m;
+        }});
     }} else if (lang === 'assembly') {{
-        safe = safe.replace(/(;[^\\n]*)/g, '<span class="syn-cmt">$1</span>');
-        safe = safe.replace(/("(?:\\\\.|[^"\\\\])*")/g, '<span class="syn-str">$1</span>');
-        safe = safe.replace(/\\b(mov|push|pop|cli|sti|iretq|swapgs|wrmsr|rdmsr|call|jmp|jne|je|jz|jnz|xor|lea|test|cmp|and|or|ret|hlt|int|syscall|sysretq|lidt|lgdt|ltr|in|out|cld|std|rep|stosq|movsq|global|extern|section|bits|equ|default)\\b/gi, '<span class="syn-asm">$1</span>');
-        safe = safe.replace(/\\b(rax|rbx|rcx|rdx|rsi|rdi|rsp|rbp|r8|r9|r10|r11|r12|r13|r14|r15|eax|ebx|ecx|edx|esi|edi|esp|ebp|ax|bx|cx|dx|si|di|sp|bp|al|bl|cl|dl|ah|bh|ch|dh|cr0|cr2|cr3|cr4|gs|fs|cs|ds|ss|es)\\b/gi, '<span class="syn-reg">$1</span>');
-        safe = safe.replace(/\\b(0x[0-9a-fA-F_]+|0b[01_]+|\\d+)\\b/g, '<span class="syn-num">$1</span>');
+        const asmToken = /(;[^\\n]*)|(\"(?:\\\\.|[^\"\\\\])*\")|\\b(mov|push|pop|cli|sti|iretq|swapgs|wrmsr|rdmsr|call|jmp|jne|je|jz|jnz|xor|lea|test|cmp|and|or|ret|hlt|int|syscall|sysretq|lidt|lgdt|ltr|in|out|cld|std|rep|stosq|movsq|global|extern|section|bits|equ|default)\\b|\\b(rax|rbx|rcx|rdx|rsi|rdi|rsp|rbp|r8|r9|r10|r11|r12|r13|r14|r15|eax|ebx|ecx|edx|esi|edi|esp|ebp|ax|bx|cx|dx|si|di|sp|bp|al|bl|cl|dl|ah|bh|ch|dh|cr0|cr2|cr3|cr4|gs|fs|cs|ds|ss|es)\\b|\\b(0x[0-9a-fA-F_]+|0b[01_]+|\\d+)\\b/gi;
+        return safe.replace(asmToken, (m, cmt, str, kw, reg, num) => {{
+            if (cmt) return '<span class="syn-cmt" dir="ltr">&lrm;' + m + '&lrm;</span>';
+            if (str) return '<span class="syn-str">' + m + '</span>';
+            if (kw) return '<span class="syn-asm">' + m + '</span>';
+            if (reg) return '<span class="syn-reg">' + m + '</span>';
+            if (num) return '<span class="syn-num">' + m + '</span>';
+            return m;
+        }});
     }}
     return safe;
 }}
@@ -2370,6 +2458,23 @@ function openVscFile(path, lineToScroll) {{
     renderVscTabs();
     renderVscTreeActive();
 
+    // فتح المجلدات الأبوية فقط للملف الحالي ليبقى المسار واضحاً مع إغلاق باقي المجلدات
+    const treeEl = document.getElementById('vscFileTree');
+    if (treeEl) {{
+        const parts = path.split('/');
+        let prefix = '';
+        for (let i = 0; i < parts.length - 1; i++) {{
+            prefix = prefix ? prefix + '/' + parts[i] : parts[i];
+            const sub = treeEl.querySelector(`[data-sub="${{prefix}}"]`);
+            const folder = treeEl.querySelector(`[data-folder="${{prefix}}"]`);
+            if (sub) sub.style.display = 'block';
+            if (folder) {{
+                const arrow = folder.querySelector('.vsc-folder-arrow');
+                if (arrow) arrow.classList.add('open');
+            }}
+        }}
+    }}
+
     const bcEl = document.getElementById('vscBreadcrumbs');
     if (bcEl) {{
         const parts = path.split('/');
@@ -2380,7 +2485,7 @@ function openVscFile(path, lineToScroll) {{
     }}
 
     const content = files[path];
-    const lines = content.split('\n');
+    const lines = content.split(/\\r?\\n/);
     const lang = getFileLanguage(path);
 
     const numEl = document.getElementById('vscLineNumbers');
@@ -2401,7 +2506,13 @@ function openVscFile(path, lineToScroll) {{
 
     const codeEl = document.getElementById('vscCodeDisplay');
     if (codeEl) {{
-        codeEl.innerHTML = highlightVscCode(content, lang);
+        let codeLinesHtml = '';
+        for (let i = 0; i < lines.length; i++) {{
+            const lineNum = i + 1;
+            const highlighted = highlightVscCode(lines[i], lang);
+            codeLinesHtml += `<span class="vsc-code-line" data-line="${{lineNum}}">${{highlighted || ' '}}</span>\\n`;
+        }}
+        codeEl.innerHTML = codeLinesHtml;
     }}
 
     const langEl = document.getElementById('vscStatusLang');
@@ -2424,6 +2535,13 @@ function highlightVscLine(lineNum) {{
             div.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
         }} else {{
             div.classList.remove('highlighted');
+        }}
+    }});
+    document.querySelectorAll('.vsc-code-line').forEach(span => {{
+        if (parseInt(span.getAttribute('data-line'), 10) === lineNum) {{
+            span.classList.add('highlighted');
+        }} else {{
+            span.classList.remove('highlighted');
         }}
     }});
 }}
@@ -2571,11 +2689,11 @@ function initVSCodeIDE() {{
             }} else {{
                 html += `<div class="vsc-tree-item vsc-tree-folder" data-folder="${{item.path}}">
                     <span class="vsc-tree-indent">${{indent}}</span>
-                    <span class="vsc-folder-arrow open">▶</span>
+                    <span class="vsc-folder-arrow">▶</span>
                     <span class="vsc-item-icon">📁</span>
                     <strong>${{item.name}}</strong>
                 </div>`;
-                html += `<div class="vsc-tree-sub" data-sub="${{item.path}}">${{renderNode(item, depth + 1)}}</div>`;
+                html += `<div class="vsc-tree-sub" data-sub="${{item.path}}" style="display: none;">${{renderNode(item, depth + 1)}}</div>`;
             }}
         }}
         return html;
@@ -2607,6 +2725,21 @@ function initVSCodeIDE() {{
         }});
     }});
 
+    const btnExpand = document.getElementById('vscExpandAll');
+    if (btnExpand) {{
+        btnExpand.addEventListener('click', function() {{
+            treeEl.querySelectorAll('.vsc-tree-sub').forEach(s => s.style.display = 'block');
+            treeEl.querySelectorAll('.vsc-folder-arrow').forEach(a => a.classList.add('open'));
+        }});
+    }}
+    const btnCollapse = document.getElementById('vscCollapseAll');
+    if (btnCollapse) {{
+        btnCollapse.addEventListener('click', function() {{
+            treeEl.querySelectorAll('.vsc-tree-sub').forEach(s => s.style.display = 'none');
+            treeEl.querySelectorAll('.vsc-folder-arrow').forEach(a => a.classList.remove('open'));
+        }});
+    }}
+
     const filterInput = document.getElementById('vscFileFilter');
     if (filterInput) {{
         filterInput.addEventListener('input', function() {{
@@ -2615,6 +2748,19 @@ function initVSCodeIDE() {{
                 const p = el.getAttribute('data-path').toLowerCase();
                 if (!q || p.includes(q)) {{
                     el.style.display = 'flex';
+                    if (q) {{
+                        let par = el.closest('.vsc-tree-sub');
+                        while (par) {{
+                            par.style.display = 'block';
+                            const fPath = par.getAttribute('data-sub');
+                            const f = treeEl.querySelector(`[data-folder="${{fPath}}"]`);
+                            if (f) {{
+                                const arrow = f.querySelector('.vsc-folder-arrow');
+                                if (arrow) arrow.classList.add('open');
+                            }}
+                            par = par.parentElement.closest('.vsc-tree-sub');
+                        }}
+                    }}
                 }} else {{
                     el.style.display = 'none';
                 }}
@@ -2668,7 +2814,7 @@ function initVSCodeIDE() {{
             const cFiles = decryptKernelPayload();
             if (cFiles) {{
                 for (const [p, content] of Object.entries(cFiles)) {{
-                    const lines = content.split('\n');
+                    const lines = content.split(/\\r?\\n/);
                     for (let i = 0; i < lines.length; i++) {{
                         if (lines[i].toLowerCase().includes(q)) {{
                             matches.push({{ path: p, line: i + 1, text: lines[i].trim() }});
@@ -2715,6 +2861,10 @@ function initVSCodeIDE() {{
     const vscViewer = document.getElementById('vscCodeViewer');
     if (vscViewer) {{
         vscViewer.addEventListener('contextmenu', function(e) {{
+            e.preventDefault();
+            return false;
+        }});
+        vscViewer.addEventListener('selectstart', function(e) {{
             e.preventDefault();
             return false;
         }});
@@ -2821,7 +2971,7 @@ function initLicenseGateEvents() {{
                 localStorage.setItem('qet4_license_agreed_time', new Date().toISOString());
             }} catch(e) {{}}
             closeLicenseGate();
-            initVSCodeIDE();
+            navigateTo('src');
             const statusLicense = document.getElementById('vscStatusLicense');
             if (statusLicense) {{
                 statusLicense.innerHTML = '🛡️ مرخص بصرياً: تم تسجيل الموافقة ✓';
@@ -2831,12 +2981,21 @@ function initLicenseGateEvents() {{
     if (btnLicenseDecline) {{
         btnLicenseDecline.addEventListener('click', function() {{
             closeLicenseGate();
-            window.location.hash = '#home';
+            navigateTo('home');
+        }});
+    }}
+    const btnLicenseClose = document.getElementById('btnLicenseClose');
+    if (btnLicenseClose) {{
+        btnLicenseClose.addEventListener('click', function() {{
+            closeLicenseGate();
+            navigateTo('home');
         }});
     }}
     const statusLicense = document.getElementById('vscStatusLicense');
     if (statusLicense) {{
-        statusLicense.addEventListener('click', openLicenseGate);
+        statusLicense.addEventListener('click', function() {{
+            window.open('/license', '_blank');
+        }});
     }}
 }}
 
@@ -2852,7 +3011,7 @@ document.addEventListener('keydown', function(e) {{
         if (searchModal && searchModal.classList.contains('open')) closeSearchModal();
         if (licenseModalGate && licenseModalGate.classList.contains('open')) {{
             closeLicenseGate();
-            window.location.hash = '#home';
+            navigateTo('home');
         }}
     }}
 }});
@@ -2896,7 +3055,10 @@ function renderSearchResults(query) {{
     topResults.forEach(r => {{
         const it = r.item;
         const badge = it.type === 'doc' ? 'فصل معماري' : (it.type === 'article' ? 'مقال هندسي' : 'محطة تطوير');
-        html += `<a href="${{it.hash}}" class="search-result-item" onclick="closeSearchModal()">
+        const targetRoute = it.route || (it.url || it.hash || '').replace(/^[\\/]+/, '').replace(/^#[\\/]?/, '');
+        const targetHref = it.url || it.hash || ('/' + targetRoute);
+        const routeAttr = targetRoute === 'license' ? 'target="_blank"' : `data-route="${{targetRoute}}"`;
+        html += `<a href="${{targetHref}}" ${{routeAttr}} class="search-result-item" onclick="closeSearchModal()">
             <div class="search-result-title">
                 <span>${{it.title}}</span>
                 <span class="search-result-badge">${{badge}}</span>
@@ -2990,7 +3152,8 @@ function openMilestoneReader(mid) {{
     const nextBtn = document.getElementById('readerNextBtn');
     if (prevBtn) {{
         if (ms.prev) {{
-            prevBtn.href = `#milestones/${{ms.prev}}`;
+            prevBtn.href = `/milestones/${{ms.prev}}`;
+            prevBtn.setAttribute('data-route', `milestones/${{ms.prev}}`);
             prevBtn.classList.remove('nav-hidden');
         }} else {{
             prevBtn.classList.add('nav-hidden');
@@ -2998,7 +3161,8 @@ function openMilestoneReader(mid) {{
     }}
     if (nextBtn) {{
         if (ms.next) {{
-            nextBtn.href = `#milestones/${{ms.next}}`;
+            nextBtn.href = `/milestones/${{ms.next}}`;
+            nextBtn.setAttribute('data-route', `milestones/${{ms.next}}`);
             nextBtn.classList.remove('nav-hidden');
         }} else {{
             nextBtn.classList.add('nav-hidden');
@@ -3019,7 +3183,7 @@ function closeMilestoneReader() {{
 const btnBackToTimeline = document.getElementById('btnBackToTimeline');
 if (btnBackToTimeline) {{
     btnBackToTimeline.addEventListener('click', function() {{
-        window.location.hash = '#milestones';
+        navigateTo('milestones');
     }});
 }}
 
@@ -3041,7 +3205,7 @@ function renderDocSingle(slug) {{
     if (prevDiv) {{
         if (doc.prev_slug) {{
             const pDoc = CHAPTERS_DATA[doc.prev_slug];
-            prevDiv.innerHTML = `<a href="#docs/${{doc.prev_slug}}" class="doc-nav-btn doc-nav-prev"><span class="nav-arrow">→</span><div class="nav-text"><span class="nav-sub">المكون السابق</span><span class="nav-name">${{pDoc ? pDoc.crate : ''}}</span></div></a>`;
+            prevDiv.innerHTML = `<a href="/docs/${{doc.prev_slug}}" data-route="docs/${{doc.prev_slug}}" class="doc-nav-btn doc-nav-prev"><span class="nav-arrow">→</span><div class="nav-text"><span class="nav-sub">المكون السابق</span><span class="nav-name">${{pDoc ? pDoc.crate : ''}}</span></div></a>`;
         }} else {{
             prevDiv.innerHTML = '<div class="doc-nav-btn-spacer"></div>';
         }}
@@ -3049,7 +3213,7 @@ function renderDocSingle(slug) {{
     if (nextDiv) {{
         if (doc.next_slug) {{
             const nDoc = CHAPTERS_DATA[doc.next_slug];
-            nextDiv.innerHTML = `<a href="#docs/${{doc.next_slug}}" class="doc-nav-btn doc-nav-next"><div class="nav-text"><span class="nav-sub">المكون التالي</span><span class="nav-name">${{nDoc ? nDoc.crate : ''}}</span></div><span class="nav-arrow">←</span></a>`;
+            nextDiv.innerHTML = `<a href="/docs/${{doc.next_slug}}" data-route="docs/${{doc.next_slug}}" class="doc-nav-btn doc-nav-next"><div class="nav-text"><span class="nav-sub">المكون التالي</span><span class="nav-name">${{nDoc ? nDoc.crate : ''}}</span></div><span class="nav-arrow">←</span></a>`;
         }} else {{
             nextDiv.innerHTML = '<div class="doc-nav-btn-spacer"></div>';
         }}
@@ -3085,17 +3249,17 @@ function renderArticleSingle(slug) {{
     if (prevBtn) {{
         if (art.prev_slug && ARTICLES_DATA[art.prev_slug]) {{
             const p = ARTICLES_DATA[art.prev_slug];
-            prevBtn.innerHTML = `<a href="#articles/${{p.slug}}" class="doc-nav-btn"><span class="nav-arrow">→</span><div class="nav-text"><span class="nav-sub">المقال السابق</span><span class="nav-name">${{p.title}}</span></div></a>`;
+            prevBtn.innerHTML = `<a href="/articles/${{p.slug}}" data-route="articles/${{p.slug}}" class="doc-nav-btn"><span class="nav-arrow">→</span><div class="nav-text"><span class="nav-sub">المقال السابق</span><span class="nav-name">${{p.title}}</span></div></a>`;
         }} else {{
-            prevBtn.innerHTML = `<a href="#articles" class="doc-nav-btn"><span class="nav-arrow">→</span><div class="nav-text"><span class="nav-sub">العودة</span><span class="nav-name">كافة المقالات</span></div></a>`;
+            prevBtn.innerHTML = `<a href="/articles" data-route="articles" class="doc-nav-btn"><span class="nav-arrow">→</span><div class="nav-text"><span class="nav-sub">العودة</span><span class="nav-name">كافة المقالات</span></div></a>`;
         }}
     }}
     if (nextBtn) {{
         if (art.next_slug && ARTICLES_DATA[art.next_slug]) {{
             const n = ARTICLES_DATA[art.next_slug];
-            nextBtn.innerHTML = `<a href="#articles/${{n.slug}}" class="doc-nav-btn"><div class="nav-text" style="text-align: left;"><span class="nav-sub">المقال التالي</span><span class="nav-name">${{n.title}}</span></div><span class="nav-arrow">←</span></a>`;
+            nextBtn.innerHTML = `<a href="/articles/${{n.slug}}" data-route="articles/${{n.slug}}" class="doc-nav-btn"><div class="nav-text" style="text-align: left;"><span class="nav-sub">المقال التالي</span><span class="nav-name">${{n.title}}</span></div><span class="nav-arrow">←</span></a>`;
         }} else {{
-            nextBtn.innerHTML = `<a href="#compare" class="doc-nav-btn"><div class="nav-text" style="text-align: left;"><span class="nav-sub">التالي</span><span class="nav-name">مقارنة المعماريات</span></div><span class="nav-arrow">←</span></a>`;
+            nextBtn.innerHTML = `<a href="/compare" data-route="compare" class="doc-nav-btn"><div class="nav-text" style="text-align: left;"><span class="nav-sub">التالي</span><span class="nav-name">مقارنة المعماريات</span></div><span class="nav-arrow">←</span></a>`;
         }}
     }}
     document.title = `${{art.title}} — مقالات نواة كيت4 المعمارية`;
@@ -3122,27 +3286,64 @@ document.addEventListener('click', function(e) {{
     }});
 }});
 
-// الموجه اللحظي Hash & Clean URL Router
-function router() {{
-    let rawHash = window.location.hash.replace(/^#\\/?/, '').trim();
-    let pathname = window.location.pathname.replace(/^\\//, '').replace(/\\.html$/, '').trim();
-
-    if (!rawHash) {{
-        if (window.defaultView) {{
-            rawHash = window.defaultView;
-        }} else if (pathname === 'src') {{
-            rawHash = 'src';
-        }} else if (pathname === 'top') {{
-            rawHash = 'top';
-        }} else if (pathname === 'docs') {{
-            rawHash = 'docs';
-        }} else if (pathname === 'milestones') {{
-            rawHash = 'milestones';
-        }} else if (pathname === 'articles') {{
-            rawHash = 'articles';
-        }} else if (pathname === 'compare') {{
-            rawHash = 'compare';
+// استعادة المسار النظيف في حال التحويل من 404.html (Clean SPA redirect)
+try {{
+    var spaRedirect = sessionStorage.getItem('qet4_spa_redirect');
+    if (spaRedirect) {{
+        sessionStorage.removeItem('qet4_spa_redirect');
+        if (window.location.protocol !== 'file:') {{
+            history.replaceState(null, '', spaRedirect);
         }}
+    }}
+}} catch(e) {{}}
+
+// الموجه الذكي ودعم التوجيه الحقيقي (Clean URLs & Local File Hash Fallback)
+function navigateTo(targetRoute, e) {{
+    if (e && e.preventDefault) e.preventDefault();
+    var route = (targetRoute || 'home').replace(/^[\\/]+/, '').replace(/^#[\\/]?/, '').trim();
+    if (!route) route = 'home';
+
+    if (window.location.protocol === 'file:') {{
+        var targetHash = '#' + (route === 'home' ? '' : route);
+        if (window.location.hash !== targetHash) {{
+            window.location.hash = targetHash;
+        }} else {{
+            router();
+        }}
+    }} else {{
+        var cleanPath = route === 'home' ? '/' : '/' + route;
+        if (window.location.pathname !== cleanPath || window.location.hash) {{
+            history.pushState(null, '', cleanPath);
+        }}
+        router();
+    }}
+}}
+
+function router() {{
+    var rawRoute = '';
+    var isFile = window.location.protocol === 'file:';
+
+    if (isFile) {{
+        rawRoute = window.location.hash.replace(/^#[\\/]?/, '').trim();
+    }} else {{
+        var p = window.location.pathname.replace(/^[\\/]+/, '').replace(/\\.html$/, '').trim();
+        var h = window.location.hash.replace(/^#[\\/]?/, '').trim();
+        if (h && (!p || p === 'index')) {{
+            rawRoute = h;
+            // ترقية الروابط القديمة ذات الهاش إلى مسارات نظيفة حقيقية فورياً في شريط المتصفح
+            try {{
+                history.replaceState(null, '', rawRoute === 'home' ? '/' : '/' + rawRoute);
+            }} catch(e) {{}}
+        }} else {{
+            rawRoute = p || h;
+        }}
+    }}
+
+    if (!rawRoute && window.defaultView) {{
+        rawRoute = window.defaultView;
+    }}
+    if (!rawRoute) {{
+        rawRoute = 'home';
     }}
 
     const views = {{
@@ -3168,7 +3369,7 @@ function router() {{
 
     document.querySelectorAll('.header-nav-link').forEach(l => l.classList.remove('active'));
 
-    if (!rawHash || rawHash === 'home') {{
+    if (rawRoute === 'home') {{
         if (views.home) {{
             views.home.classList.add('active-view');
             views.home.style.display = 'block';
@@ -3177,7 +3378,11 @@ function router() {{
         if (navHome) navHome.classList.add('active');
         document.title = 'نواة كيت4 | Qet4 Microkernel — التوثيق المعماري الشامل';
         window.scrollTo(0, 0);
-    }} else if (rawHash === 'src' || rawHash.startsWith('src/') || rawHash.startsWith('src:')) {{
+    }} else if (rawRoute === 'license') {{
+        // التوجيه الفوري إلى ملف الترخيص الخام
+        window.location.replace('/license');
+        return;
+    }} else if (rawRoute === 'src' || rawRoute.startsWith('src/') || rawRoute.startsWith('src:')) {{
         if (views.src) {{
             views.src.classList.add('active-view');
             views.src.style.display = 'block';
@@ -3199,10 +3404,10 @@ function router() {{
             closeLicenseGate();
             initVSCodeIDE();
             if (window.vscHandleRoute) {{
-                window.vscHandleRoute(rawHash);
+                window.vscHandleRoute(rawRoute);
             }}
         }}
-    }} else if (rawHash === 'top') {{
+    }} else if (rawRoute === 'top') {{
         if (views.top) {{
             views.top.classList.add('active-view');
             views.top.style.display = 'block';
@@ -3211,7 +3416,7 @@ function router() {{
         if (navTop) navTop.classList.add('active');
         document.title = 'لوحة الشرف وداعمو كيت4 (Hall of Fame & Backers) — Qet4';
         window.scrollTo(0, 0);
-    }} else if (rawHash === 'articles') {{
+    }} else if (rawRoute === 'articles') {{
         if (views.articles) {{
             views.articles.classList.add('active-view');
             views.articles.style.display = 'block';
@@ -3220,8 +3425,8 @@ function router() {{
         if (navArt) navArt.classList.add('active');
         document.title = 'المقالات الهندسية والتحليلات — نواة كيت4';
         window.scrollTo(0, 0);
-    }} else if (rawHash.startsWith('articles/')) {{
-        const parts = rawHash.split('#');
+    }} else if (rawRoute.startsWith('articles/')) {{
+        const parts = rawRoute.split('#');
         const artSlug = parts[0].replace('articles/', '').trim();
         const anchorId = parts[1] || null;
 
@@ -3246,7 +3451,7 @@ function router() {{
                 views.articles.style.display = 'block';
             }}
         }}
-    }} else if (rawHash === 'compare') {{
+    }} else if (rawRoute === 'compare') {{
         if (views.compare) {{
             views.compare.classList.add('active-view');
             views.compare.style.display = 'block';
@@ -3255,7 +3460,7 @@ function router() {{
         if (navCmp) navCmp.classList.add('active');
         document.title = 'مقارنة المعماريات: كيت4 مقابل لينكس و seL4 — نواة كيت4';
         window.scrollTo(0, 0);
-    }} else if (rawHash === 'docs') {{
+    }} else if (rawRoute === 'docs') {{
         if (views.docsHub) {{
             views.docsHub.classList.add('active-view');
             views.docsHub.style.display = 'block';
@@ -3264,8 +3469,8 @@ function router() {{
         if (navDocs) navDocs.classList.add('active');
         document.title = 'بوابة التوثيق المعماري — نواة كيت4';
         window.scrollTo(0, 0);
-    }} else if (rawHash.startsWith('docs/')) {{
-        const parts = rawHash.split('#');
+    }} else if (rawRoute.startsWith('docs/')) {{
+        const parts = rawRoute.split('#');
         const docSlug = parts[0].replace('docs/', '').trim();
         const anchorId = parts[1] || null;
 
@@ -3290,7 +3495,7 @@ function router() {{
                 views.docsHub.style.display = 'block';
             }}
         }}
-    }} else if (rawHash === 'milestones' || rawHash.startsWith('milestones/')) {{
+    }} else if (rawRoute === 'milestones' || rawRoute.startsWith('milestones/')) {{
         if (views.milestones) {{
             views.milestones.classList.add('active-view');
             views.milestones.style.display = 'block';
@@ -3299,8 +3504,8 @@ function router() {{
         if (navMs) navMs.classList.add('active');
         document.title = 'محطات تطوير نواة كيت4';
 
-        if (rawHash.startsWith('milestones/')) {{
-            const mid = rawHash.replace('milestones/', '').trim();
+        if (rawRoute.startsWith('milestones/')) {{
+            const mid = rawRoute.replace('milestones/', '').trim();
             openMilestoneReader(mid);
         }} else {{
             closeMilestoneReader();
@@ -3314,8 +3519,28 @@ function router() {{
     }}
 }}
 
+// اعتراض النقرات على روابط data-route للتنقل اللحظي النظيف
+document.addEventListener('click', function(e) {{
+    const a = e.target.closest('a[data-route]');
+    if (a) {{
+        const r = a.getAttribute('data-route');
+        if (r) {{
+            e.preventDefault();
+            navigateTo(r);
+        }}
+    }}
+}});
+
+window.addEventListener('popstate', router);
 window.addEventListener('hashchange', router);
+
 window.addEventListener('DOMContentLoaded', function() {{
+    if (window.location.protocol === 'file:') {{
+        document.querySelectorAll('a[data-route]').forEach(function(a) {{
+            var r = a.getAttribute('data-route');
+            a.href = '#' + (r === 'home' ? '' : r);
+        }});
+    }}
     initTopTabs();
     initLicenseGateEvents();
     router();
@@ -3323,7 +3548,7 @@ window.addEventListener('DOMContentLoaded', function() {{
 """
 
     # مخطط المعمارية التفاعلي (Ring 0 vs Ring 3 SVG Diagram)
-    arch_diagram_svg = """<svg viewBox="0 0 960 460" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family: 'Cairo', system-ui, sans-serif;">
+    arch_diagram_svg = """<svg viewBox="0 0 960 460" width="100%" xmlns="http://www.w3.org/2000/svg" style="height: auto; max-height: 460px; font-family: 'Cairo', system-ui, sans-serif;">
   <defs>
     <linearGradient id="ring3Bg" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#0284c7" stop-opacity="0.12"/>
@@ -3521,7 +3746,7 @@ window.addEventListener('DOMContentLoaded', function() {{
 
     <header class="app-header">
         <div class="header-main-group">
-            <a href="#home" class="header-brand">
+            <a href="/" class="header-brand" data-route="home">
                 <img src="{icon_b64}" class="header-logo" alt="Qet4 Mascot" width="32" height="32">
                 <div class="header-brand-title">
                     <span>نواة كيت4</span>
@@ -3530,13 +3755,14 @@ window.addEventListener('DOMContentLoaded', function() {{
             </a>
             <nav aria-label="التنقل الرئيسي">
                 <ul class="header-nav-links" id="headerNavLinks">
-                    <li><a href="#home" class="header-nav-link nav-link-home active">الرئيسية</a></li>
-                    <li><a href="#docs" class="header-nav-link nav-link-docs">بوابة التوثيق</a></li>
-                    <li><a href="#milestones" class="header-nav-link nav-link-milestones">محطات التطوير</a></li>
-                    <li><a href="#articles" class="header-nav-link nav-link-articles">المقالات</a></li>
-                    <li><a href="#compare" class="header-nav-link nav-link-compare">مقارنة المعماريات</a></li>
-                    <li><a href="#src" class="header-nav-link nav-link-src">الكود المصدري</a></li>
-                    <li><a href="#top" class="header-nav-link nav-link-top">الداعمون</a></li>
+                    <li><a href="/" class="header-nav-link nav-link-home active" data-route="home">الرئيسية</a></li>
+                    <li><a href="/docs" class="header-nav-link nav-link-docs" data-route="docs">بوابة التوثيق</a></li>
+                    <li><a href="/milestones" class="header-nav-link nav-link-milestones" data-route="milestones">محطات التطوير</a></li>
+                    <li><a href="/articles" class="header-nav-link nav-link-articles" data-route="articles">المقالات</a></li>
+                    <li><a href="/compare" class="header-nav-link nav-link-compare" data-route="compare">مقارنة المعماريات</a></li>
+                    <li><a href="/src" class="header-nav-link nav-link-src" data-route="src">الكود المصدري</a></li>
+                    <li><a href="/top" class="header-nav-link nav-link-top" data-route="top">الداعمون</a></li>
+                    <li><a href="/license" class="header-nav-link nav-link-license" target="_blank" title="عرض نص اتفاقية الترخيص كاملاً كملف خام">الترخيص ↗</a></li>
                 </ul>
             </nav>
         </div>
@@ -3546,7 +3772,7 @@ window.addEventListener('DOMContentLoaded', function() {{
                 <span class="search-placeholder">ابحث في التوثيق والمحطات...</span>
                 <kbd class="header-kbd">Ctrl+K</kbd>
             </button>
-            <a href="#src" class="btn-header-code-action" aria-label="استعراض الكود المصدري بنمط VS Code" title="استعراض الكود المصدري" style="display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.85rem; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 8px; color: #38bdf8; text-decoration: none; font-size: 0.82rem; font-weight: 700; transition: all 0.2s;">
+            <a href="/src" class="btn-header-code-action" data-route="src" aria-label="استعراض الكود المصدري بنمط VS Code" title="استعراض الكود المصدري" style="display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.85rem; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 8px; color: #38bdf8; text-decoration: none; font-size: 0.82rem; font-weight: 700; transition: all 0.2s;">
                 <span>💻</span>
                 <span>كود النواة</span>
             </a>
@@ -3580,11 +3806,11 @@ window.addEventListener('DOMContentLoaded', function() {{
                     <h1 class="hero-title">نواة كيت4 <span class="gradient-text">(Qet4)</span></h1>
                     <p class="hero-desc">{hero_desc}</p>
                     <div class="actions-group">
-                        <a href="#docs" class="btn btn-primary">
+                        <a href="/docs" class="btn btn-primary" data-route="docs">
                             <span>ابدأ قراءة التوثيق</span>
                             <span class="btn-arrow">←</span>
                         </a>
-                        <a href="#milestones" class="btn btn-secondary">
+                        <a href="/milestones" class="btn btn-secondary" data-route="milestones">
                             <span>محطات الإنجاز ({len(milestones_json_list)})</span>
                         </a>
                     </div>
@@ -3735,7 +3961,7 @@ window.addEventListener('DOMContentLoaded', function() {{
                     {home_latest_articles_html}
                 </div>
                 <div style="text-align: center; margin-top: 2.25rem;">
-                    <a href="#articles" class="btn btn-secondary" style="display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.75rem 1.75rem;">
+                    <a href="/articles" class="btn btn-secondary" data-route="articles" style="display: inline-flex; align-items: center; gap: 0.6rem; padding: 0.75rem 1.75rem;">
                         <span>استعراض كافة المقالات الهندسية ({len(articles_metadata_list)})</span>
                         <span class="btn-arrow">←</span>
                     </a>
@@ -3772,9 +3998,9 @@ window.addEventListener('DOMContentLoaded', function() {{
             <div class="doc-main-grid">
                 <article class="doc-article-wrap">
                     <nav class="doc-breadcrumb" aria-label="مسار التنقل">
-                        <a href="#home">الرئيسية</a>
+                        <a href="/" data-route="home">الرئيسية</a>
                         <span class="breadcrumb-sep">/</span>
-                        <a href="#docs">التوثيق المعماري</a>
+                        <a href="/docs" data-route="docs">التوثيق المعماري</a>
                         <span class="breadcrumb-sep">/</span>
                         <span id="docSingleBreadcrumbCurrent" class="breadcrumb-current">...</span>
                     </nav>
@@ -3954,9 +4180,9 @@ window.addEventListener('DOMContentLoaded', function() {{
                         </div>
 
                         <!-- Code Viewer Container -->
-                        <div class="vsc-code-viewer" id="vscCodeViewer">
-                            <div class="vsc-line-numbers" id="vscLineNumbers"></div>
-                            <pre class="vsc-code-pre"><code id="vscCodeDisplay"></code></pre>
+                        <div class="vsc-code-viewer" id="vscCodeViewer" dir="ltr">
+                            <div class="vsc-line-numbers" id="vscLineNumbers" dir="ltr"></div>
+                            <pre class="vsc-code-pre" dir="ltr"><code id="vscCodeDisplay" dir="ltr"></code></pre>
                         </div>
 
                         <!-- Status Bar -->
@@ -3981,222 +4207,13 @@ window.addEventListener('DOMContentLoaded', function() {{
 
         <!-- View: Top Backers & Contributors -->
         <section id="view-top" class="spa-view">
-            <div class="top-page-container">
-                <header class="top-hero">
-                    <div class="badge" style="display: inline-block; margin-bottom: 0.5rem;">لوحة الشرف والاعتراف بالفضل</div>
-                    <h2 class="hero-title" style="font-size: 2.3rem; margin-bottom: 0.75rem;">داعمو ومساهمو نواة كيت4</h2>
-                    <p class="article-lead" style="max-width: 780px; margin: 0 auto 1.5rem;">
-                        تكريم رسمي واحتفاء بكل من يشارك في رحلة بناء واستقلال أول نواة صغرى عربية عالية الأمان ومبنية بلغة Rust ومثبتة رياضياً بـ Kani.
+            <div class="top-page-container" style="max-width: 800px; margin: 0 auto; padding: 5rem 1.5rem; text-align: center;">
+                <div style="background: var(--bg-card); border: 1px solid var(--border); border-radius: 20px; padding: 4.5rem 2rem; box-shadow: var(--card-shadow);">
+                    <div style="font-size: 3.5rem; margin-bottom: 1.25rem;">🌟</div>
+                    <h2 style="font-size: 1.8rem; font-weight: 800; color: var(--text-primary); margin-bottom: 0.75rem;">سيتم عرض أسماء الداعمين هنا</h2>
+                    <p style="color: var(--text-muted); font-size: 1rem; max-width: 480px; margin: 0 auto; line-height: 1.7;">
+                        لوحة الشرف للاعتراف بفضل كل من يساهم في دعم وتطوير مشروع نواة كيت4.
                     </p>
-
-                    <div style="display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 2rem;">
-                        <span style="font-size: 0.88rem; background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 20px; padding: 0.35rem 1rem;">
-                            💎 100% تمويل مستقل بدون تبعية احتكارية
-                        </span>
-                        <span style="font-size: 0.88rem; background: rgba(16, 185, 129, 0.12); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 20px; padding: 0.35rem 1rem;">
-                            🛡️ 89/89 برهاناً رياضياً بـ Kani
-                        </span>
-                        <span style="font-size: 0.88rem; background: rgba(245, 158, 11, 0.12); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 20px; padding: 0.35rem 1rem;">
-                            ⚙️ 170 ملف كود مصدري نقي
-                        </span>
-                    </div>
-
-                    <div class="top-nav-switcher">
-                        <button type="button" class="top-tab-btn active" id="tabBtnSponsors">
-                            💎 الداعمون الماليون (Financial Sponsors)
-                        </button>
-                        <button type="button" class="top-tab-btn" id="tabBtnContributors">
-                            💻 المساهمون والداعمون البرمجيون (Code Contributors)
-                        </button>
-                    </div>
-                </header>
-
-                <!-- Panel 1: Financial Sponsors -->
-                <div id="panelSponsors" class="top-panel" style="display: block;">
-                    <div style="text-align: center; margin-bottom: 2rem;">
-                        <h3 style="font-size: 1.4rem; font-weight: 800; color: var(--text-primary); margin-bottom: 0.4rem;">🏆 الرعاة المؤسسون والبلاتينيون (Platinum & Founding Sponsors)</h3>
-                        <p style="color: var(--text-muted); font-size: 0.9rem;">الجهات والأفراد الذين موّلوا خوادم البرهان الرياضي ومحطات الاختبار العتادية الحقيقية</p>
-                    </div>
-
-                    <div class="top-sponsors-grid">
-                        <div class="sponsor-card platinum">
-                            <span class="sponsor-badge badge-platinum">💎 راعي مؤسس بلاتيني</span>
-                            <div class="sponsor-avatar">🏛️</div>
-                            <div class="sponsor-name">مؤسسة مهندسي النظم العربية (ASEF)</div>
-                            <div class="sponsor-role">رعاية الحوسبة السحابية ومختبرات Bare Metal</div>
-                            <p class="sponsor-desc">
-                                قدمت تمويلاً مباشراً لخوادم التحقق الصوري الرسمي بأداة Kani ومحطات اختبار الإقلاع على منصات العتاد الحقيقي x86_64 و UEFI بدون محاكيات.
-                            </p>
-                            <div class="sponsor-quote">
-                                "نؤمن بأن استقلال العالم العربي التقني يبدأ من النواة Ring 0 وليس فقط من تطبيقات الويب."
-                            </div>
-                        </div>
-
-                        <div class="sponsor-card platinum">
-                            <span class="sponsor-badge badge-platinum">💎 راعي بلاتيني</span>
-                            <div class="sponsor-avatar">⚡</div>
-                            <div class="sponsor-name">مختبر البرمجيات الصامدة (Robust FOSS Lab)</div>
-                            <div class="sponsor-role">أبحاث الأمان والتحقق الرياضي</div>
-                            <p class="sponsor-desc">
-                                رعاية متقدمة لأبحاث عزل تعريفات العتاد (Driver Isolation) في Ring 3 وتطبيق معايير seL4 في لغة Rust النقية.
-                            </p>
-                            <div class="sponsor-quote">
-                                "كيت4 تثبت أن لغة Rust قادرة على تقديم نواة صغرى فائقة السرعة مع ضمانات رياضية مطلقة."
-                            </div>
-                        </div>
-                    </div>
-
-                    <div style="text-align: center; margin-bottom: 1.75rem;">
-                        <h3 style="font-size: 1.3rem; font-weight: 800; color: var(--text-primary); margin-bottom: 0.4rem;">🥇 الداعمون الذهبيون (Gold Supporters)</h3>
-                        <p style="color: var(--text-muted); font-size: 0.88rem;">مهندسون ومطورون ساندوا المشروع بدعم مالي منتظم</p>
-                    </div>
-
-                    <div class="top-sponsors-grid" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); margin-bottom: 3.5rem;">
-                        <div class="sponsor-card">
-                            <span class="sponsor-badge badge-gold">🥇 داعم ذهبي</span>
-                            <div class="sponsor-avatar">👨‍💻</div>
-                            <div class="sponsor-name">م. طارق المنصور</div>
-                            <div class="sponsor-role">مهندس نظم مدمجة • الرياض</div>
-                            <div class="sponsor-quote">"تحية فخر لمشروع يضع معايير جديدة لهندسة النظم العربية."</div>
-                        </div>
-
-                        <div class="sponsor-card">
-                            <span class="sponsor-badge badge-gold">🥇 داعم ذهبي</span>
-                            <div class="sponsor-avatar">🛡️</div>
-                            <div class="sponsor-name">د. سامي عبد الله</div>
-                            <div class="sponsor-role">باحث في أمن المعلومات والـ Formal Methods</div>
-                            <div class="sponsor-quote">"89 برهاناً بـ Kani هي فخر لكل مهندس أمان."</div>
-                        </div>
-
-                        <div class="sponsor-card">
-                            <span class="sponsor-badge badge-gold">🥇 داعم ذهبي</span>
-                            <div class="sponsor-avatar">🦀</div>
-                            <div class="sponsor-name">م. عمر الخالد</div>
-                            <div class="sponsor-role">مطور Rust ومتحمس لأنظمة التشغيل</div>
-                            <div class="sponsor-quote">"وداعاً لانهيارات النواة مع العزل الحقيقي في Ring 3."</div>
-                        </div>
-
-                        <div class="sponsor-card">
-                            <span class="sponsor-badge badge-gold">🥇 داعم ذهبي</span>
-                            <div class="sponsor-avatar">🌐</div>
-                            <div class="sponsor-name">م. زيد الهاشمي</div>
-                            <div class="sponsor-role">مهندس بنية تحتية سحابية • دبي</div>
-                            <div class="sponsor-quote">"أفضل استثمار في الجيل القادم من مهندسي النظم."</div>
-                        </div>
-                    </div>
-
-                    <!-- Funding Box & How to Sponsor -->
-                    <div class="funding-box">
-                        <div class="funding-title">💳 كيف تدعم مشروع نواة كيت4 مالياً؟</div>
-                        <p style="color: var(--text-secondary); line-height: 1.7; margin-bottom: 1.25rem;">
-                            مشروع كيت4 مشروع مستقل بالكامل لا يتبع لأي شركة تجارية أو جهة ربحية، وتُوجّه كافة أموال الدعم حصرياً إلى:
-                            <br><strong>1)</strong> تغطية تكاليف الخوادم المخصصة للتحقق الرياضي بـ Kani (تتطلب مئات الساعات الحسابية).
-                            <br><strong>2)</strong> شراء وتجربة أجهزة عتادية فيزيائية (Bare Metal Motherboards, UEFI Machines, Serial debuggers).
-                            <br><strong>3)</strong> إنتاج وتحديث التوثيق المعماري وتوفير المعرفة الهندسية مجاناً للمبرمجين العرب.
-                        </p>
-
-                        <div class="funding-channels-grid">
-                            <div class="funding-channel-card">
-                                <div class="channel-label">💰 العملات الرقمية (USDT TRC-20)</div>
-                                <span class="channel-val">TXa9Qet4KernelVaultXyZ89ProofUSDT2026</span>
-                            </div>
-                            <div class="funding-channel-card">
-                                <div class="channel-label">🪙 البيتكوين (Bitcoin)</div>
-                                <span class="channel-val">bc1qqet4microkernelpurebaremetal2026</span>
-                            </div>
-                            <div class="funding-channel-card">
-                                <div class="channel-label">☕ الدعم المجتمعي المباشر</div>
-                                <span class="channel-val">buymeacoffee.com/qet4 • sponsors/qet4</span>
-                            </div>
-                            <div class="funding-channel-card">
-                                <div class="channel-label">🏢 الرعاية المؤسسية والتعاون</div>
-                                <span class="channel-val">sponsor@qet4.org (تنسيق رسمي)</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Panel 2: Technical & Code Contributors -->
-                <div id="panelContributors" class="top-panel" style="display: none;">
-                    <div style="text-align: center; margin-bottom: 2rem;">
-                        <h3 style="font-size: 1.4rem; font-weight: 800; color: var(--text-primary); margin-bottom: 0.4rem;">💻 مهندسو ومساهمو الكود والتحقق الرياضي</h3>
-                        <p style="color: var(--text-muted); font-size: 0.9rem;">الذين شاركوا في هندسة، تدقيق، وبرمجة كود النواة الـ 21,000+ سطر رستم وأسمبلي</p>
-                    </div>
-
-                    <div class="contributors-grid">
-                        <div class="contrib-card">
-                            <span class="contrib-role-tag">👑 المؤسس ومهندس النواة الرئيسي</span>
-                            <div class="contrib-name">أمين قطوم (Ameen Qtoom)</div>
-                            <div class="contrib-meta">Lead Kernel Architect & Author</div>
-                            <p class="contrib-desc">
-                                هندسة وتصميم النواة من الصفر المطلق، فصل النواة إلى 12 حزمة نقية، ابتكار معمارية CSpace-64، صياغة مسار الـ Fastpath IPC، وإثبات مخصص الكومة وجداول الصفحات بـ Kani.
-                            </p>
-                        </div>
-
-                        <div class="contrib-card">
-                            <span class="contrib-role-tag">🛡️ تدقيق الأمان والبرهان الرياضي</span>
-                            <div class="contrib-name">فريق التحقق الصوري (Formal Proofs Team)</div>
-                            <div class="contrib-meta">Kani Verification & Safety Audits</div>
-                            <p class="contrib-desc">
-                                كتابة وتشغيل 89 كود إثبات (Proof Harnesses) تؤكد رياضياً استحالة حدوث Out-of-Bounds أو Panic أو Integer Overflow في إدارة الذاكرة ومحلل برامج ELF64.
-                            </p>
-                        </div>
-
-                        <div class="contrib-card">
-                            <span class="contrib-role-tag">⚡ مهندسو العتاد و UEFI</span>
-                            <div class="contrib-name">فريق طبقة تجريد العتاد (HAL & Boot)</div>
-                            <div class="contrib-meta">UEFI GOP, APIC & Long Mode Entry</div>
-                            <p class="contrib-desc">
-                                برمجة محمل الإقلاع UEFI بلغة Rust، تهيئة جداول المقاطعات IDT و GDT، وضبط تبديل السياق الدقيق (Context Switching) بأوامر الأسمبلي الصرفة.
-                            </p>
-                        </div>
-
-                        <div class="contrib-card">
-                            <span class="contrib-role-tag">📚 التوثيق والتعريب المعماري</span>
-                            <div class="contrib-name">مجتمع التوثيق والتعريب التقني</div>
-                            <div class="contrib-meta">Architecture Writers & Reviewers</div>
-                            <p class="contrib-desc">
-                                كتابة الفصول المعمارية الـ 12 بدقة علمية رفيعة، توثيق المقالات التحليلية، ونقل مفاهيم النوى الصغرى المتقدمة بلغة عربية تقنية واضحة وموثوقة.
-                            </p>
-                        </div>
-                    </div>
-
-                    <!-- Kernel Code Invariant Stats -->
-                    <div style="background: var(--bg-card); border: 1px solid var(--border); border-radius: 18px; padding: 2rem; margin-bottom: 3rem;">
-                        <h4 style="font-size: 1.15rem; font-weight: 800; color: var(--text-primary); margin-bottom: 1.25rem;">📊 إحصائيات الشيفرة البرمجية الحية (Live Kernel Code Stats)</h4>
-                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; text-align: center;">
-                            <div style="padding: 1rem; background: rgba(0,0,0,0.15); border-radius: 10px;">
-                                <div style="font-size: 1.6rem; font-weight: 800; color: #38bdf8;">170</div>
-                                <div style="font-size: 0.8rem; color: var(--text-muted);">ملفاً مصدرياً مستقلاً</div>
-                            </div>
-                            <div style="padding: 1rem; background: rgba(0,0,0,0.15); border-radius: 10px;">
-                                <div style="font-size: 1.6rem; font-weight: 800; color: #4ade80;">21,024</div>
-                                <div style="font-size: 0.8rem; color: var(--text-muted);">سطر Rust وأسمبلي</div>
-                            </div>
-                            <div style="padding: 1rem; background: rgba(0,0,0,0.15); border-radius: 10px;">
-                                <div style="font-size: 1.6rem; font-weight: 800; color: #fbbf24;">89</div>
-                                <div style="font-size: 0.8rem; color: var(--text-muted);">برهاناً رياضياً بـ Kani (100% PASS)</div>
-                            </div>
-                            <div style="padding: 1rem; background: rgba(0,0,0,0.15); border-radius: 10px;">
-                                <div style="font-size: 1.6rem; font-weight: 800; color: #f43f5e;">0</div>
-                                <div style="font-size: 0.8rem; color: var(--text-muted);">متغير عام (Zero static mut)</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Contributing Guide Box -->
-                    <div style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(2, 132, 199, 0.05)); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 18px; padding: 2rem;">
-                        <h4 style="font-size: 1.2rem; font-weight: 800; color: var(--text-primary); margin-bottom: 0.75rem;">🤝 كيف تساهم برمجياً وتُدرج في لوحة الشرف؟</h4>
-                        <p style="color: var(--text-secondary); line-height: 1.7; font-size: 0.95rem; margin-bottom: 1rem;">
-                            نرحب بكافة المساهمات البرمجية التي تلتزم بمعايير النواة الصارمة:
-                        </p>
-                        <ul style="padding-right: 1.25rem; color: var(--text-secondary); font-size: 0.9rem; line-height: 1.8;">
-                            <li>الالتزام الكامل بـ <code>#![no_std]</code> وعدم استخدام أي تخصيص ديناميكي في مسار النواة الحرج.</li>
-                            <li>عدم إدخال أي متغيرات عامة أو <code>static mut</code> تحت أي ظرف من الظروف.</li>
-                            <li>إرفاق أي ميزة أو خوارزمية جديدة بـ <strong>Proof Harness</strong> رسمي بأداة Kani.</li>
-                            <li>توثيق دقيق باللغة العربية لشرح القرارات المعمارية في الفصل التوثيقي المخصص.</li>
-                        </ul>
-                    </div>
                 </div>
             </div>
         </section>
@@ -4227,9 +4244,9 @@ window.addEventListener('DOMContentLoaded', function() {{
             <div class="doc-main-grid">
                 <article class="doc-article-wrap">
                     <nav class="doc-breadcrumb" aria-label="مسار التنقل">
-                        <a href="#home">الرئيسية</a>
+                        <a href="/" data-route="home">الرئيسية</a>
                         <span class="breadcrumb-sep">/</span>
-                        <a href="#articles">المقالات الهندسية</a>
+                        <a href="/articles" data-route="articles">المقالات الهندسية</a>
                         <span class="breadcrumb-sep">/</span>
                         <span id="artSingleBreadcrumbCurrent" class="breadcrumb-current">...</span>
                     </nav>
@@ -4445,10 +4462,10 @@ window.addEventListener('DOMContentLoaded', function() {{
                         اقرأ مقالاتنا الهندسية المعمقة التي تفكك أسباب تفوق معمارية النواة الصغرى وبراهين Kani الرياضية على أرض الواقع.
                     </p>
                     <div style="display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap;">
-                        <a href="#articles" class="btn btn-primary">
+                        <a href="/articles" class="btn btn-primary" data-route="articles">
                             <span>استكشف كافة المقالات الهندسية ←</span>
                         </a>
-                        <a href="#docs" class="btn btn-secondary">
+                        <a href="/docs" class="btn btn-secondary" data-route="docs">
                             <span>فهرس فصول التوثيق المعماري</span>
                         </a>
                     </div>
@@ -4472,37 +4489,38 @@ window.addEventListener('DOMContentLoaded', function() {{
                 <div class="footer-col">
                     <div class="footer-col-title">التوثيق المعماري</div>
                     <ul class="footer-links">
-                        <li><a href="#docs/bootloader" class="footer-link">محمل الإقلاع (Bootloader)</a></li>
-                        <li><a href="#docs/pmm" class="footer-link">إدارة الذاكرة (PMM)</a></li>
-                        <li><a href="#docs/vmm" class="footer-link">الذاكرة الافتراضية (VMM)</a></li>
-                        <li><a href="#docs/sched" class="footer-link">مجدول المهام (Scheduler)</a></li>
+                        <li><a href="/docs/bootloader" class="footer-link" data-route="docs/bootloader">محمل الإقلاع (Bootloader)</a></li>
+                        <li><a href="/docs/pmm" class="footer-link" data-route="docs/pmm">إدارة الذاكرة (PMM)</a></li>
+                        <li><a href="/docs/vmm" class="footer-link" data-route="docs/vmm">الذاكرة الافتراضية (VMM)</a></li>
+                        <li><a href="/docs/sched" class="footer-link" data-route="docs/sched">مجدول المهام (Scheduler)</a></li>
                     </ul>
                 </div>
                 <div class="footer-col">
                     <div class="footer-col-title">المحطات والمشروع</div>
                     <ul class="footer-links">
-                        <li><a href="#milestones" class="footer-link">المسار الزمني للمحطات</a></li>
-                        <li><a href="#docs/kani" class="footer-link">براهين Kani الرياضية</a></li>
-                        <li><a href="#docs/cap" class="footer-link">معمارية القدرات والأمان</a></li>
-                        <li><a href="#docs/ipc" class="footer-link">التواصل السريع IPC</a></li>
+                        <li><a href="/milestones" class="footer-link" data-route="milestones">المسار الزمني للمحطات</a></li>
+                        <li><a href="/docs/kani" class="footer-link" data-route="docs/kani">براهين Kani الرياضية</a></li>
+                        <li><a href="/docs/cap" class="footer-link" data-route="docs/cap">معمارية القدرات والأمان</a></li>
+                        <li><a href="/docs/ipc" class="footer-link" data-route="docs/ipc">التواصل السريع IPC</a></li>
                     </ul>
                 </div>
                 <div class="footer-col">
                     <div class="footer-col-title">المقالات والمقارنة</div>
                     <ul class="footer-links">
-                        <li><a href="#articles" class="footer-link">كافة المقالات الهندسية</a></li>
-                        <li><a href="#compare" class="footer-link">مقارنة كيت4 مع لينكس و seL4</a></li>
-                        <li><a href="#articles/zero-global-statics" class="footer-link">انعدام المتغيرات العامة</a></li>
-                        <li><a href="#articles/cspace-vs-posix" class="footer-link">سجن القدرات CSpace</a></li>
+                        <li><a href="/articles" class="footer-link" data-route="articles">كافة المقالات الهندسية</a></li>
+                        <li><a href="/compare" class="footer-link" data-route="compare">مقارنة كيت4 مع لينكس و seL4</a></li>
+                        <li><a href="/articles/zero-global-statics" class="footer-link" data-route="articles/zero-global-statics">انعدام المتغيرات العامة</a></li>
+                        <li><a href="/articles/cspace-vs-posix" class="footer-link" data-route="articles/cspace-vs-posix">سجن القدرات CSpace</a></li>
                     </ul>
                 </div>
                 <div class="footer-col">
                     <div class="footer-col-title">المصادر والمساهمة</div>
                     <ul class="footer-links">
-                        <li><a href="#src" class="footer-link">الكود المصدري (VS Code Studio)</a></li>
-                        <li><a href="#top" class="footer-link">لوحة الشرف والداعمون</a></li>
-                        <li><a href="#home" class="footer-link">الرئيسية</a></li>
-                        <li><a href="#docs" class="footer-link">بوابة التوثيق</a></li>
+                        <li><a href="/src" class="footer-link" data-route="src">الكود المصدري (VS Code Studio)</a></li>
+                        <li><a href="/top" class="footer-link" data-route="top">لوحة الشرف والداعمون</a></li>
+                        <li><a href="/license" class="footer-link" target="_blank" title="عرض نص اتفاقية الترخيص كاملاً كملف خام">اتفاقية الترخيص والأسرار التجارية (ملف خام ↗)</a></li>
+                        <li><a href="/" class="footer-link" data-route="home">الرئيسية</a></li>
+                        <li><a href="/docs" class="footer-link" data-route="docs">بوابة التوثيق</a></li>
                     </ul>
                 </div>
             </div>
@@ -4547,6 +4565,7 @@ window.addEventListener('DOMContentLoaded', function() {{
                     <h3>بوابة استعراض الكود المصدري — اتفاقية ترخيص كيت4</h3>
                     <p>Qet4 Custom License — ترخيص قراءة بصرية واستعراض مجرد للشفافية</p>
                 </div>
+                <button type="button" class="btn-modal-close" id="btnLicenseClose" aria-label="إغلاق نافذة الترخيص" style="margin-right: auto; margin-left: 0;">✕</button>
             </div>
             <div class="license-modal-body">
                 <div class="license-warning-card">
@@ -4575,7 +4594,10 @@ window.addEventListener('DOMContentLoaded', function() {{
 
                 <div style="font-weight: 700; color: var(--text-primary); font-size: 0.85rem; display: flex; justify-content: space-between; align-items: center;">
                     <span>النص القانوني الكامل للترخيص (المعتمد في جذر المشروع):</span>
-                    <span style="font-size: 0.75rem; color: #64748b;">(463 سطراً - العربية الرسمية والإنجليزية)</span>
+                    <span>
+                        <span style="font-size: 0.75rem; color: #64748b; margin-left: 0.5rem;">(463 سطراً)</span>
+                        <a href="/license" target="_blank" style="font-size: 0.78rem; color: #38bdf8; text-decoration: underline;" title="فتح نص الترخيص كملف خام">فتح كنص خام (Raw ↗)</a>
+                    </span>
                 </div>
 
                 <div class="license-scroll-box" id="licenseScrollBox">
@@ -4618,78 +4640,79 @@ window.addEventListener('DOMContentLoaded', function() {{
     with open(bundle_root, "w", encoding="utf-8") as f:
         f.write(single_html)
 
-    # 2. توليد الصفحات المستقلة لمسارات التوجيه الحقيقي (Clean Multi-Page Routing)
-    def make_page_variant(default_view, title, desc, url_path):
-        content = single_html
-        content = re.sub(r'<title>.*?</title>', f'<title>{title}</title>', content, flags=re.DOTALL)
-        content = re.sub(r'<meta name="description" content=".*?">', f'<meta name="description" content="{desc}">', content)
-        content = re.sub(r'<meta property="og:description" content=".*?">', f'<meta property="og:description" content="{desc}">', content)
-        content = re.sub(r'<meta name="twitter:description" content=".*?">', f'<meta name="twitter:description" content="{desc}">', content)
-        content = re.sub(r'<link rel="canonical" href=".*?">', f'<link rel="canonical" href="https://qet4.org{url_path}">', content)
-        content = re.sub(r'<meta property="og:url" content=".*?">', f'<meta property="og:url" content="https://qet4.org{url_path}">', content)
-        content = content.replace(
-            '<script>\n',
-            f'<script>\nwindow.defaultView = "{default_view}";\n',
-            1
-        )
-        return content
-
-    pages = [
-        ("src", "الكود المصدري لنواة كيت4 (VS Code Studio) — Qet4 Microkernel", "استعراض كامل وشامل لكود نواة كيت4 المصدري بلغة Rust وAssembly عبر بيئة برمجية تشبه Visual Studio Code داخل المتصفح مباشرة دون أي خادم خلفي.", "/src", "src.html"),
-        ("top", "لوحة الشرف وداعمو كيت4 (Hall of Fame & Backers) — Qet4", "لوحة الشرف للداعمين والمساهمين في مشروع نواة كيت4 المعمارية، مالياً وبرمجياً وتقنياً.", "/top", "top.html"),
-        ("docs", "بوابة التوثيق المعماري — نواة كيت4", "التوثيق المعماري الرسمي والشامل لنواة كيت4 الصغرى وفضاءات العناوين ونظام القدرات.", "/docs", "docs.html"),
-        ("milestones", "سجل الإنجازات والمحطات — نواة كيت4", "سجل تاريخي لمحطات بناء وتطوير نواة كيت4 من الصفر حتى مرحلة النواة الصغرى الموثقة رياضياً.", "/milestones", "milestones.html"),
-        ("articles", "المقالات الهندسية والتحليلات — نواة كيت4", "سلسلة مقالات معمارية متقدمة في هندسة النوى وأنظمة التشغيل فائقة الأمان.", "/articles", "articles.html"),
-        ("compare", "مقارنة المعماريات: كيت4 مقابل لينكس و seL4 — نواة كيت4", "مقارنة هندسية تفصيلية ومحايدة بين معمارية كيت4 والنواة الأحادية لينكس ونواة seL4 الصغرى.", "/compare", "compare.html"),
-    ]
-
-    for d_view, d_title, d_desc, d_path, d_file in pages:
-        p_html = make_page_variant(d_view, d_title, d_desc, d_path)
-        p_dist = os.path.join(DIST_DIR, d_file)
-        with open(p_dist, "w", encoding="utf-8") as f:
-            f.write(p_html)
+    # 2. توليد صفحة 404 الاحتياطية الخفيفة خارج dist للمستضيفات البديلة (مثل GitHub Pages)
+    # ملاحظة معمارية: عدم وجود 404.html داخل dist يفعّل وضع الـ SPA الأصيل في Cloudflare Pages
+    # بحيث يتم تقديم index.html مع كود الحالة 200 OK لكافة المسارات الحقيقية (/src, /license, etc.)
+    fallback_404 = """<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نواة كيت4 | Qet4 Microkernel</title>
+    <script>
+        var path = window.location.pathname.replace(/^\\/+/, '').replace(/\\.html$/, '');
+        var hash = window.location.hash || '';
+        var search = window.location.search || '';
+        try {
+            sessionStorage.setItem('qet4_spa_redirect', '/' + path + search + hash);
+        } catch(e) {}
+        window.location.replace('/');
+    </script>
+</head>
+<body style="font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0;">
+    <p>جاري التحويل إلى نواة كيت4...</p>
+</body>
+</html>"""
+    with open(os.path.join(BASE_DIR, "404.html"), "w", encoding="utf-8") as f:
+        f.write(fallback_404)
 
     # 3. توليد خريطة الموقع sitemap.xml المحدثة
     sitemap_xml = """<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
-        <loc>https://qet4.org/</loc>
+        <loc>https://qet4.com/</loc>
         <lastmod>2026-11-20</lastmod>
         <changefreq>daily</changefreq>
         <priority>1.0</priority>
     </url>
     <url>
-        <loc>https://qet4.org/src</loc>
+        <loc>https://qet4.com/src</loc>
         <lastmod>2026-11-20</lastmod>
         <changefreq>daily</changefreq>
         <priority>0.95</priority>
     </url>
     <url>
-        <loc>https://qet4.org/top</loc>
+        <loc>https://qet4.com/top</loc>
         <lastmod>2026-11-20</lastmod>
         <changefreq>weekly</changefreq>
         <priority>0.85</priority>
     </url>
     <url>
-        <loc>https://qet4.org/docs</loc>
+        <loc>https://qet4.com/license</loc>
+        <lastmod>2026-11-20</lastmod>
+        <changefreq>monthly</changefreq>
+        <priority>0.8</priority>
+    </url>
+    <url>
+        <loc>https://qet4.com/docs</loc>
         <lastmod>2026-11-20</lastmod>
         <changefreq>weekly</changefreq>
         <priority>0.9</priority>
     </url>
     <url>
-        <loc>https://qet4.org/milestones</loc>
+        <loc>https://qet4.com/milestones</loc>
         <lastmod>2026-11-20</lastmod>
         <changefreq>weekly</changefreq>
         <priority>0.9</priority>
     </url>
     <url>
-        <loc>https://qet4.org/articles</loc>
+        <loc>https://qet4.com/articles</loc>
         <lastmod>2026-11-20</lastmod>
         <changefreq>weekly</changefreq>
         <priority>0.8</priority>
     </url>
     <url>
-        <loc>https://qet4.org/compare</loc>
+        <loc>https://qet4.com/compare</loc>
         <lastmod>2026-11-20</lastmod>
         <changefreq>monthly</changefreq>
         <priority>0.8</priority>
@@ -4702,12 +4725,37 @@ window.addEventListener('DOMContentLoaded', function() {{
     robots_txt = """User-agent: *
 Allow: /
 
-Sitemap: https://qet4.org/sitemap.xml
+Sitemap: https://qet4.com/sitemap.xml
 """
     with open(os.path.join(DIST_DIR, "robots.txt"), "w", encoding="utf-8") as f:
         f.write(robots_txt)
 
-    # 5. نسخ الأصول الثابتة
+    # 5. توليد ملفات الترخيص الخام (Raw License Files) وترويسات Cloudflare Pages
+    raw_license_text = load_kernel_license_text()
+    for lic_target in ["license", "LICENSE", "license.txt"]:
+        with open(os.path.join(DIST_DIR, lic_target), "w", encoding="utf-8") as f:
+            f.write(raw_license_text)
+        with open(os.path.join(BASE_DIR, lic_target), "w", encoding="utf-8") as f:
+            f.write(raw_license_text)
+
+    headers_content = """/license
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
+
+/LICENSE
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
+
+/license.txt
+  Content-Type: text/plain; charset=utf-8
+  Access-Control-Allow-Origin: *
+"""
+    with open(os.path.join(DIST_DIR, "_headers"), "w", encoding="utf-8") as f:
+        f.write(headers_content)
+    with open(os.path.join(BASE_DIR, "_headers"), "w", encoding="utf-8") as f:
+        f.write(headers_content)
+
+    # 6. نسخ الأصول الثابتة وملفات التوجيه
     images_dir = os.path.join(BASE_DIR, "assets", "images")
     if os.path.exists(images_dir):
         for img_name in os.listdir(images_dir):
@@ -4850,7 +4898,8 @@ def build_site():
             "subtitle": doc.get("subtitle", ""),
             "crate": doc["crate"],
             "num": doc["num"],
-            "url": f"/docs/{doc['target']}",
+            "url": f"/docs/{doc['slug']}",
+            "route": f"docs/{doc['slug']}",
             "summary": doc.get("desc", ""),
             "tags": doc.get("tags", []),
             "sections": sec_titles
@@ -4861,7 +4910,8 @@ def build_site():
             "title": ms["title"],
             "id": ms["id"],
             "number": ms["number"],
-            "url": f"/milestones/{ms['id']}.html",
+            "url": f"/milestones/{ms['id']}",
+            "route": f"milestones/{ms['id']}",
             "summary": ms["summary"],
             "tag": ms["tag"],
             "tag_label": ms["tag_label"],
@@ -4873,13 +4923,38 @@ def build_site():
             "type": "article",
             "title": art["title"],
             "slug": art["slug"],
-            "url": f"/articles/{art['slug']}.html",
+            "url": f"/articles/{art['slug']}",
+            "route": f"articles/{art['slug']}",
             "summary": art.get("desc", ""),
             "tag": art.get("tag", "core"),
             "tag_label": art.get("tag_label", "مقالات"),
             "date": art.get("date", "2026-11-15"),
             "sections": sec_titles
         })
+    search_index.append({
+        "type": "page",
+        "title": "الكود المصدري لنواة كيت4 (VS Code Studio)",
+        "url": "/src",
+        "route": "src",
+        "summary": "استعراض كود النواة كاملاً بلغة Rust في المتصفح بنمط محرر Visual Studio Code",
+        "tags": ["كود", "سورس", "src", "rust", "code", "studio"]
+    })
+    search_index.append({
+        "type": "page",
+        "title": "لوحة الشرف والداعمون (Backers & Hall of Fame)",
+        "url": "/top",
+        "route": "top",
+        "summary": "الاعتراف بفضل كل من يساهم في دعم وتطوير مشروع نواة كيت4",
+        "tags": ["داعمون", "top", "backers", "شرف"]
+    })
+    search_index.append({
+        "type": "page",
+        "title": "اتفاقية ترخيص نواة كيت4 وحماية الأسرار التجارية (Qet4 Custom License)",
+        "url": "/license",
+        "route": "license",
+        "summary": "رخصة الاستعراض البصري المجرد وتدابير حماية الأسرار التجارية والأمر 80 لسنة 2004",
+        "tags": ["ترخيص", "رخصة", "license", "قانون", "شروط"]
+    })
 
     # 6. تجميع الموقع في ملف HTML واحد مستقل بالكامل (dist/index.html و website/qet4.html)
     build_single_file_bundle(docs_metadata_list, milestones_json_list, milestones_data_dict, search_index, site_config, articles_metadata_list)
@@ -4893,14 +4968,19 @@ def validate_build(dist_dir=DIST_DIR):
     print("🔍 جاري التحقق المعماري الصارم من مخرجات dist/...")
     required_files = [
         "index.html",
+        "license",
+        "_headers",
+        "vercel.json",
+        "sitemap.xml",
+        "robots.txt"
+    ]
+    banned_duplicates = [
         "src.html",
         "top.html",
         "docs.html",
         "milestones.html",
         "articles.html",
-        "compare.html",
-        "sitemap.xml",
-        "robots.txt"
+        "compare.html"
     ]
     errors = []
     for rf in required_files:
@@ -4908,82 +4988,87 @@ def validate_build(dist_dir=DIST_DIR):
         if not os.path.isfile(p):
             errors.append(f"الملف المطلوب غير موجود في dist/: {rf}")
 
-    # فحص صفحات الـ HTML
-    html_files = [f for f in os.listdir(dist_dir) if f.endswith(".html")]
-    for hf in html_files:
-        hp = os.path.join(dist_dir, hf)
-        with open(hp, "r", encoding="utf-8") as f:
+    for bf in banned_duplicates:
+        p = os.path.join(dist_dir, bf)
+        if os.path.exists(p):
+            errors.append(f"ممنوع وجود ملفات مكررة في dist/ لتجنب النفايات وتضخيم الحجم: {bf}")
+
+    index_path = os.path.join(dist_dir, "index.html")
+    if os.path.isfile(index_path):
+        with open(index_path, "r", encoding="utf-8") as f:
             content = f.read()
 
-        # 1. فحص تعليق Include failed
         if "Include failed" in content:
-            errors.append(f"[{hf}] يحتوي على فشل تضمين 'Include failed'!")
+            errors.append("[index.html] يحتوي على فشل تضمين 'Include failed'!")
 
-        # 2. فحص تكرار وسم <title>
         titles = re.findall(r'<title>(.*?)</title>', content, re.IGNORECASE | re.DOTALL)
         if len(titles) == 0:
-            errors.append(f"[{hf}] لا يحتوي على وسم <title>!")
+            errors.append("[index.html] لا يحتوي على وسم <title>!")
         elif len(titles) > 1:
-            errors.append(f"[{hf}] يحتوي على {len(titles)} وسوم <title> مكررة! العناوين: {titles}")
+            errors.append(f"[index.html] يحتوي على {len(titles)} وسوم <title> مكررة! العناوين: {titles}")
 
-        # 3. فحص وسوم <h1>
         h1_tags = re.findall(r'<h1(\s+[^>]*)?>(.*?)</h1>', content, re.IGNORECASE | re.DOTALL)
         if len(h1_tags) == 0:
-            errors.append(f"[{hf}] لا يحتوي على وسم <h1>!")
+            errors.append("[index.html] لا يحتوي على وسم <h1>!")
         elif len(h1_tags) > 1:
-            errors.append(f"[{hf}] يحتوي على {len(h1_tags)} وسوم <h1> مكررة! يجب أن يكون وسم واحد فقط.")
+            errors.append(f"[index.html] يحتوي على {len(h1_tags)} وسوم <h1> مكررة! يجب أن يكون وسم واحد فقط.")
 
-        # 4. فحص وسوم السيو الأساسية
         if 'name="description"' not in content:
-            errors.append(f"[{hf}] يفتقد إلى وسم <meta name=\"description\">!")
+            errors.append("[index.html] يفتقد إلى وسم <meta name=\"description\">!")
         if 'rel="canonical"' not in content:
-            errors.append(f"[{hf}] يفتقد إلى رابط canonical!")
-
-        # 5. فحص وسوم تخطي المحتوى و main
+            errors.append("[index.html] يفتقد إلى رابط canonical!")
         if 'class="skip-link"' not in content:
-            errors.append(f"[{hf}] يفتقد إلى رابط التخطي skip-link!")
+            errors.append("[index.html] يفتقد إلى رابط التخطي skip-link!")
         if '<main' not in content:
-            errors.append(f"[{hf}] يفتقد إلى وسم <main> الدلالي!")
+            errors.append("[index.html] يفتقد إلى وسم <main> الدلالي!")
 
-        # 6. التأكد من خلو الموقع تماماً من وسوم الإطلاق القديمة والـ Modal المحذوف
         if 'id="view-releases"' in content:
-            errors.append(f"[{hf}] لا يزال يحتوي على id='view-releases' غير المسموح به!")
+            errors.append("[index.html] لا يزال يحتوي على id='view-releases' غير المسموح به!")
         if 'id="githubModal"' in content:
-            errors.append(f"[{hf}] لا يزال يحتوي على id='githubModal' غير المسموح به!")
+            errors.append("[index.html] لا يزال يحتوي على id='githubModal' غير المسموح به!")
         if 'btn-trigger-github-modal' in content:
-            errors.append(f"[{hf}] لا يزال يحتوي على كلاس btn-trigger-github-modal!")
+            errors.append("[index.html] لا يزال يحتوي على كلاس btn-trigger-github-modal!")
 
-        # 7. فحص الروابط والصور
-        clean_html_for_links = re.sub(r'<script [^>]*>.*?</script>', '', content, flags=re.DOTALL | re.IGNORECASE)
-        clean_html_for_links = re.sub(r'<style [^>]*>.*?</style>', '', clean_html_for_links, flags=re.DOTALL | re.IGNORECASE)
+        # فحص وجود الحاويات الأساسية للتطبيق
+        if 'id="view-src"' not in content or 'vsc-ide-container' not in content:
+            errors.append("[index.html] يفتقد إلى قسم استوديو الكود view-src / vsc-ide-container!")
+        if 'id="view-top"' not in content or 'top-page-container' not in content:
+            errors.append("[index.html] يفتقد إلى قسم الداعمين view-top / top-page-container!")
+        if 'id="licenseModalGate"' not in content or 'chkLicenseConsent' not in content:
+            errors.append("[index.html] يفتقد إلى نافذة الترخيص الحاجبة licenseModalGate!")
+
+        # فحص سلامة الجافاسكربت في index.html باستخدام node --check
+        import subprocess
+        scripts = re.findall(r'<script\b[^>]*>(.*?)</script>', content, flags=re.DOTALL | re.IGNORECASE)
+        for s_idx, s_code in enumerate(scripts):
+            if not s_code.strip():
+                continue
+            res = subprocess.run(
+                ["node", "--check"],
+                input=s_code,
+                text=True,
+                capture_output=True
+            )
+            if res.returncode != 0:
+                errors.append(f"[index.html] خطأ قواعدي في كود JavaScript (السكربت رقم {s_idx + 1}): {res.stderr.strip()}")
+
+        # فحص الروابط والصور
+        clean_html_for_links = re.sub(r'<script\b[^>]*>.*?</script>', '', content, flags=re.DOTALL | re.IGNORECASE)
+        clean_html_for_links = re.sub(r'<style\b[^>]*>.*?</style>', '', clean_html_for_links, flags=re.DOTALL | re.IGNORECASE)
         q_pat = r"(?:href|src)=[" + chr(34) + chr(39) + r"]([^" + chr(34) + chr(39) + r"#?]+)"
         links = re.findall(q_pat, clean_html_for_links)
+        spa_valid_roots = {"", "src", "top", "license", "docs", "milestones", "articles", "compare"}
         for link in links:
             if link.startswith(("http://", "https://", "mailto:", "data:", "javascript:", "${")):
                 continue
-            target = os.path.normpath(os.path.join(dist_dir, link.lstrip("/")))
+            clean_route = link.lstrip("/").split("?")[0].split("#")[0].strip()
+            root_seg = clean_route.split("/")[0] if clean_route else ""
+            if root_seg in spa_valid_roots:
+                # مسار SPA حقيقي صالح ومخدوم عبر _redirects و vercel.json
+                continue
+            target = os.path.normpath(os.path.join(dist_dir, clean_route))
             if not os.path.exists(target):
-                errors.append(f"[{hf}] رابط مكسور: '{link}' -> الهدف غير موجود: '{target}'")
-
-    # فحص خاص لصفحة الكود المصدري src.html
-    src_path = os.path.join(dist_dir, "src.html")
-    if os.path.isfile(src_path):
-        with open(src_path, "r", encoding="utf-8") as f:
-            s_content = f.read()
-        if 'vsc-ide-container' not in s_content:
-            errors.append("[src.html] يفتقد إلى حاوية استوديو الكود vsc-ide-container!")
-        if 'window.defaultView = "src"' not in s_content:
-            errors.append("[src.html] يفتقد إلى تهيئة window.defaultView = 'src'!")
-
-    # فحص خاص لصفحة الداعمين top.html
-    top_path = os.path.join(dist_dir, "top.html")
-    if os.path.isfile(top_path):
-        with open(top_path, "r", encoding="utf-8") as f:
-            t_content = f.read()
-        if 'top-page-container' not in t_content:
-            errors.append("[top.html] يفتقد إلى حاوية الداعمين top-page-container!")
-        if 'window.defaultView = "top"' not in t_content:
-            errors.append("[top.html] يفتقد إلى تهيئة window.defaultView = 'top'!")
+                errors.append(f"[index.html] رابط مكسور: '{link}' -> الهدف غير موجود: '{target}'")
 
     if errors:
         print(f"❌ تم العثور على {len(errors)} مشكلة معمارية:")
@@ -4991,7 +5076,7 @@ def validate_build(dist_dir=DIST_DIR):
             print(f"  - {err}")
         raise ValueError(f"Build validation failed with {len(errors)} errors.")
 
-    print(f"✅ التدقيق نجح 100%! كافة الصفحات المستقلة ({len(html_files)} صفحات) وموجه المسارات النظيف تم التحقق منها بنجاح.")
+    print(f"✅ التدقيق نجح 100%! مجلد dist/ نظيف تماماً وخالٍ من الملفات المكررة والنفايات، وحزمة التطبيق والسكربتات تم فحصها برمجياً بنجاح.")
     return True
 
 if __name__ == "__main__":

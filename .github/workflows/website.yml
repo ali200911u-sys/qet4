@@ -29,7 +29,7 @@ jobs:
       - name: Build Website
         run: |
           cd website
-          python3 bundle.py
+          python3 build.py
 
       - name: Validate Links, Titles & Accessibility
         run: |

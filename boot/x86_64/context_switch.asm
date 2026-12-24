@@ -25,6 +25,22 @@
 
 global context_switch
 
+; ── Req #62: __switch_to — مسار تبديل السياق الخفيف (< 80 دورة) ────────────
+; واجهة: __switch_to(prev_rsp_ptr: *mut u64, next_rsp: u64, next_cr3: u64)
+;   rdi = &prev_task.rsp  (يُكتب RSP الحالي هنا)
+;   rsi = next_task.rsp   (RSP المهمة التالية)
+;   rdx = next_task.cr3   (CR3 المهمة التالية)
+;
+; يحفظ 6 مسجلات Callee-Saved فقط (System V ABI §3.2.1):
+;   rbp, rbx, r12, r13, r14, r15
+; ويتجنب CR3 reload إذا كانت المهمتان تشتركان في نفس فضاء العنونة (Threads).
+; التكلفة: 6 push + mov cr3 (مشروط) + 6 pop = < 80 دورة معالج!
+;
+; ملاحظة: هذا المسار لا يتضمن FXSAVE/FXRSTOR —
+;   حفظ FPU مسؤولية context_switch (مسار lazy FPU المكتمل).
+;   __switch_to للتبديل السريع بين Threads النواة بدون FPU context.
+global __switch_to
+
 section .text
 bits 64
 
@@ -73,3 +89,37 @@ context_switch:
     fxrstor [r9]
 
     ret                         ; القفز لعنوان العودة (user_trampoline لأول مرة)
+
+; ── Req #62: تنفيذ __switch_to — الـ Fast Context Switch < 80 دورة ──────────
+__switch_to:
+    ; 1. حفظ 6 مسجلات Callee-Saved فقط (ABI §3.2.1) على مكدس المهمة الحالية
+    push rbp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+
+    ; 2. حفظ RSP الحالي في هيكل المهمة السابقة
+    mov [rdi], rsp
+
+    ; 3. فحص مشروط لـ CR3 — تخطّي reload إذا نفس العملية (Threads → TLB محفوظ!)
+    mov rax, cr3
+    cmp rax, rdx
+    je  .switch_same_vspace
+    mov cr3, rdx                ; تحميل فضاء العنونة الجديد (يُبطل TLB)
+.switch_same_vspace:
+
+    ; 4. تحميل مكدس المهمة التالية
+    mov rsp, rsi
+
+    ; 5. استعادة 6 مسجلات المهمة التالية
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+
+    ; 6. ret يقفز تلقائياً لنقطة استئناف المهمة التالية (عنوان العودة على المكدس)
+    ret

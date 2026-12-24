@@ -9,7 +9,7 @@
 // كل عملية تملك MAX_PORTS منفذاً يربط فهرساً محلياً بـ slot العملية الهدف
 
 /// أقصى عدد منافذ لكل عملية
-pub const MAX_PORTS: usize = 16;
+pub const MAX_PORTS: usize = 128;
 
 /// منفذ IPC فردي
 #[derive(Clone, Copy)]

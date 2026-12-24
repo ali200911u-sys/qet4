@@ -3,29 +3,20 @@
 // Qet4 Microkernel — View-Only Transparency License.
 
 pub mod boot;
-pub mod timer; // Phase 35-A: HAL Timer Trait
+pub mod cpu;   // Req #26: HAL CPU Abstraction
 
-pub use timer::{TimerHal, ApicTimer, PitTimer, ActiveTimer};
+pub use cpu::{HalCpu, ActiveHalCpu};
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Color {
     Black,
     Red,
-    Green,
     Yellow,
-    Blue,
-    Magenta,
-    Cyan,
     White,
-    DarkGray,
     LightRed,
     LightGreen,
-    LightYellow,
-    LightBlue,
-    LightMagenta,
     LightCyan,
-    LightGray,
 }
 
 pub trait TextOutput {

@@ -12,127 +12,175 @@
 /// - SYS_SHM_UNMAP:  فك الربط + ref_count -= 1 + تحرير لو 0
 
 use crate::mm::{alloc_frame, PAGE_SIZE};
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU32, Ordering};
+use qet4_abi::errno;
+use qet4_cap::{CAP_GRANT, CAP_READ, CAP_WRITE, CSPACE_SIZE, CapType, Capability, cdt::{CapRef, cdt_register_root}};
 use crate::mm::vmm::{map_page_in, unmap_page_in, PTE_WRITABLE, PTE_USER, PTE_NO_EXEC};
-use crate::mm::vma::{VmaRegion, vma_insert, PROT_READ, PROT_WRITE};
+use crate::mm::vma::{VmaRegion, check_hint, find_free_virt_from, vma_insert, vma_remove_shm, PROT_READ, PROT_WRITE, PROT_SHM};
 use qet4_sync::SpinlockIrq;
 
-/// الحد الأقصى لصفحات كائن SHM واحد (4MB = 1024 صفحة)
-pub const MAX_SHM_PAGES: usize = 1024;
+/// الحد الأقصى لصفحات كائن SHM واحد (32MB = 8192 صفحة)
+pub const MAX_SHM_PAGES: usize = 8192;
 
 /// الحد الأقصى لكائنات SHM المتزامنة في النظام
-pub const MAX_SHM_OBJECTS: usize = 32;
+pub const MAX_SHM_OBJECTS: usize = 64;
 
-/// P43-fix: الحد الأقصى لعمليات مرتبطة بكائن SHM واحد في نفس الوقت
-/// (المالك + عدة ضيوف منحهم المالك حق الوصول)
-pub const MAX_SHM_ATTACHMENTS: usize = 8;
+/// P43-fix: الحد الأقصى لمناطق الربط بكائن SHM واحد في نفس الوقت
+pub const MAX_SHM_ATTACHMENTS: usize = 16;
 
 /// flags الصلاحيات
-pub const SHM_READ:  u8 = 1;
 pub const SHM_WRITE: u8 = 2;
 
-/// P43-fix: سجل ربط عملية واحدة بكائن SHM
-/// يحفظ (cr3, virt_base) لكل عملية ربطت الكائن بشكل مستقل
+/// P43-fix: سجل ربط عملية (أو نطاق جزئي) بكائن SHM
 #[derive(Clone, Copy)]
 struct ShmMapping {
-    cr3:       u64,  // CR3 للعملية المرتبطة (0 = خانة فارغة)
-    virt_base: u64,  // العنوان الافتراضي الذي رُبط فيه الكائن
+    cr3:        u64,   // CR3 للعملية المرتبطة (0 = خانة فارغة)
+    virt_base:  u64,   // العنوان الافتراضي الذي رُبط فيه الكائن
+    page_count: usize, // عدد الصفحات المربوطة في هذا المدى الجزئي
+    task_slot:  usize, // slot المهمة المنشئة لهذا الربط داخل مجموعة الخيوط
+    cap_slot:   u64,   // فتحة الـ CSpace المستخدمة في الربط (u64::MAX للمعرّف المباشر)
 }
 
 impl ShmMapping {
-    const fn empty() -> Self { ShmMapping { cr3: 0, virt_base: 0 } }
+    const fn empty() -> Self {
+        ShmMapping {
+            cr3: 0,
+            virt_base: 0,
+            page_count: 0,
+            task_slot: usize::MAX,
+            cap_slot: u64::MAX,
+        }
+    }
     fn is_active(&self) -> bool { self.cr3 != 0 }
 }
 
 /// كائن ذاكرة مشتركة
 pub struct ShmObject {
-    pub frames:     [u64; MAX_SHM_PAGES],
+    pub frames:     Vec<u64>,
     pub page_count: usize,
     pub owner_slot: usize,
-    pub ref_count:  u8,
+    /// P204-fix: PID حقيقي للمالك — يمنع Slot-Reuse Aliasing
+    pub owner_pid:  u64,
+    /// Req #11: عداد إسناد ذري — يمنع Double Free عند خروج عمليات متزامنة
+    pub ref_count:  AtomicU32,
     pub valid:      bool,
-    /// P43-fix: مصفوفة ربط متعددة بدلاً من (mapped_cr3, mapped_virt) أحادية
-    /// تتبع كل عملية ربطت الكائن بشكل مستقل لضمان فك ربط دقيق لكل عملية
-    mappings: [ShmMapping; MAX_SHM_ATTACHMENTS],
-    /// P53-fix: قائمة المنح — فقط العمليات المدرجة هنا تستطيع استدعاء sys_shm_map
-    /// على هذا الـ handle (بالإضافة للمالك نفسه).
-    /// يُملأ بـ MAX_TASKS كـ sentinel لـ "خانة فارغة".
+    mappings:       [ShmMapping; MAX_SHM_ATTACHMENTS],
     pub granted_to: [usize; MAX_SHM_ATTACHMENTS],
 }
 
 impl ShmObject {
     const fn empty() -> Self {
         ShmObject {
-            frames:     [0u64; MAX_SHM_PAGES],
+            frames:     Vec::new(),
             page_count: 0,
             owner_slot: 0,
-            ref_count:  0,
+            owner_pid:  0,
+            ref_count:  AtomicU32::new(0),
             valid:      false,
             mappings:   [ShmMapping::empty(); MAX_SHM_ATTACHMENTS],
             granted_to: [usize::MAX; MAX_SHM_ATTACHMENTS],
         }
     }
 
-    /// إيجاد خانة فارغة في مصفوفة الربط
+    fn take_reset(&mut self) -> Vec<u64> {
+        let frames = core::mem::take(&mut self.frames);
+        self.page_count = 0;
+        self.owner_slot = 0;
+        self.owner_pid = 0;
+        self.ref_count.store(0, Ordering::Relaxed);
+        self.valid = false;
+        self.mappings = [ShmMapping::empty(); MAX_SHM_ATTACHMENTS];
+        self.granted_to = [usize::MAX; MAX_SHM_ATTACHMENTS];
+        frames
+    }
+
     fn find_free_mapping(&self) -> Option<usize> {
         self.mappings.iter().position(|m| !m.is_active())
     }
 
-    /// إيجاد ربط عملية بعينها عبر CR3
     fn find_mapping_by_cr3(&self, cr3: u64) -> Option<usize> {
         self.mappings.iter().position(|m| m.cr3 == cr3 && m.is_active())
     }
 
+    fn find_mapping_exact(&self, cr3: u64, virt_base: u64) -> Option<usize> {
+        self.mappings.iter().position(|m| m.cr3 == cr3 && m.virt_base == virt_base && m.is_active())
+    }
+
     /// تسجيل ربط جديد → true إذا نجح، false إذا امتلأت المصفوفة
-    fn add_mapping(&mut self, cr3: u64, virt_base: u64) -> bool {
-        // لو كان هذا CR3 مسجلاً مسبقاً → حدّث موضع الربط
-        if let Some(i) = self.find_mapping_by_cr3(cr3) {
-            self.mappings[i].virt_base = virt_base;
+    fn add_mapping(
+        &mut self,
+        cr3: u64,
+        virt_base: u64,
+        page_count: usize,
+        task_slot: usize,
+        cap_slot: u64,
+    ) -> bool {
+        if let Some(i) = self.find_mapping_exact(cr3, virt_base) {
+            self.mappings[i].page_count = page_count;
+            self.mappings[i].task_slot = task_slot;
+            self.mappings[i].cap_slot = cap_slot;
             return true;
         }
         if let Some(i) = self.find_free_mapping() {
-            self.mappings[i] = ShmMapping { cr3, virt_base };
+            self.mappings[i] = ShmMapping { cr3, virt_base, page_count, task_slot, cap_slot };
             true
         } else {
-            false // MAX_SHM_ATTACHMENTS وصلنا للحد
+            false
         }
     }
 
-    /// حذف ربط عملية بعينها → Some((cr3, virt_base)) إذا وُجد
-    fn remove_mapping(&mut self, cr3: u64) -> Option<(u64, u64)> {
+    fn remove_mapping(&mut self, cr3: u64) -> Option<(u64, u64, usize)> {
         let i = self.find_mapping_by_cr3(cr3)?;
         let m = self.mappings[i];
         self.mappings[i] = ShmMapping::empty();
-        Some((m.cr3, m.virt_base))
+        Some((m.cr3, m.virt_base, m.page_count))
     }
 
-    // ── P53-fix: دوال إدارة Grant Tokens ────────────────────────────
+    fn remove_mapping_for_cap(
+        &mut self,
+        cr3: u64,
+        task_slot: usize,
+        cap_slot: u64,
+    ) -> Option<(u64, u64, usize)> {
+        let i = self.mappings.iter().position(|m| {
+            m.is_active()
+                && m.cr3 == cr3
+                && m.task_slot == task_slot
+                && (cap_slot == u64::MAX || m.cap_slot == cap_slot)
+        })?;
+        let m = self.mappings[i];
+        self.mappings[i] = ShmMapping::empty();
+        Some((m.cr3, m.virt_base, m.page_count))
+    }
 
-    /// منح عملية (slot) حق الربط بهذا الـ handle. true إن نجح.
+    fn remove_mapping_exact(&mut self, cr3: u64, virt_base: u64) -> Option<(u64, u64, usize)> {
+        let i = self.find_mapping_exact(cr3, virt_base)?;
+        let m = self.mappings[i];
+        self.mappings[i] = ShmMapping::empty();
+        Some((m.cr3, m.virt_base, m.page_count))
+    }
+
     fn grant_slot(&mut self, slot: usize) -> bool {
-        // هل مُنحت مسبقاً؟
         if self.granted_to.iter().any(|&s| s == slot) { return true; }
         if let Some(i) = self.granted_to.iter().position(|&s| s == usize::MAX) {
             self.granted_to[i] = slot;
             true
         } else {
-            false // امتلأت قائمة المنح
+            false
         }
     }
 
-    /// سحب منح عملية (slot). يُستدعى عند موت العملية.
     fn revoke_grant(&mut self, slot: usize) {
         for s in self.granted_to.iter_mut() {
             if *s == slot { *s = usize::MAX; }
         }
     }
 
-    /// هل هذه العملية (slot) مخوّلة بالربط؟ (مالك أو مُمنَح)
     pub fn is_granted(&self, slot: usize) -> bool {
         self.owner_slot == slot || self.granted_to.iter().any(|&s| s == slot)
     }
 }
-
-// ── الجدول مُغلَّف بـ SpinlockIrq — صفر static mut ──────────────────
 
 struct ShmTable {
     objects: [ShmObject; MAX_SHM_OBJECTS],
@@ -151,302 +199,381 @@ impl ShmTable {
 
 static SHM_TABLE: SpinlockIrq<ShmTable> = SpinlockIrq::new(ShmTable::empty());
 
+/// منح عملية حق الوصول لكائن SHM عند تلقي قدرة `ShmHandle` عبر IPC
+pub fn shm_grant_slot(shm_id: usize, slot: usize) {
+    if shm_id >= MAX_SHM_OBJECTS {
+        return;
+    }
+    let mut table = SHM_TABLE.lock();
+    let obj = &mut table.objects[shm_id];
+    if obj.valid {
+        let _ = obj.grant_slot(slot);
+    }
+}
+
+fn resolve_shm_handle(caller_slot: usize, handle: u64) -> Option<(usize, u8, u64)> {
+    let from_cspace = crate::sched::with_sched(|st| {
+        if handle >= CSPACE_SIZE as u64 {
+            return None;
+        }
+        st.task(caller_slot)
+            .and_then(|t| t.caps.get(handle as usize))
+            .filter(|c| c.cap_type == CapType::ShmHandle)
+            .map(|c| (c.target as usize, c.rights, handle))
+    });
+    if let Some(v) = from_cspace {
+        return Some(v);
+    }
+    if (handle as usize) < MAX_SHM_OBJECTS {
+        Some((handle as usize, CAP_READ | CAP_WRITE, u64::MAX))
+    } else {
+        None
+    }
+}
+
 // ── syscall handlers ─────────────────────────────────────────────────
 
-/// SYS_SHM_CREATE(page_count) → handle | u64::MAX
-pub unsafe fn sys_shm_create(page_count: u64, owner_slot: usize) -> u64 {
+/// `SYS_SHM_CREATE(page_count) → cap_slot | errno`
+pub fn sys_shm_create(page_count: u64, owner_slot: usize) -> u64 {
     let n = page_count as usize;
-    if n == 0 || n > MAX_SHM_PAGES { return u64::MAX; }
+    if n == 0 || n > MAX_SHM_PAGES { return errno::err(errno::EINVAL); }
 
-    let mut table = SHM_TABLE.lock();
-
-    let slot = match table.find_free() {
-        Some(s) => s,
-        None    => return u64::MAX,
-    };
-
-    let obj = &mut table.objects[slot];
-
-    for i in 0..n {
+    let mut frames = Vec::new();
+    if frames.try_reserve_exact(n).is_err() {
+        return errno::err(errno::ENOMEM);
+    }
+    for _ in 0..n {
         match alloc_frame() {
             Some(phys) => {
-                // P107-fix: تصفير الإطار قبل تسليمه لـ userspace — يمنع تسريب بيانات kernel/processes السابقة
-                // (Information Disclosure). مماثل لـ P63-fix في mmap.rs.
-                unsafe { core::ptr::write_bytes(phys as *mut u8, 0, crate::mm::PAGE_SIZE); }
-                obj.frames[i] = phys;
+                // SAFETY: `phys` is a freshly allocated exclusive 4KB frame reachable via DPM.
+                unsafe { core::ptr::write_bytes(crate::mm::phys_to_virt_ptr(phys), 0, PAGE_SIZE); }
+                frames.push(phys);
             }
             None => {
-                for j in 0..i {
-                    crate::mm::dealloc_frame(obj.frames[j]);
-                    obj.frames[j] = 0;
+                for &phys in &frames {
+                    // SAFETY: Freeing frames allocated solely for failed SHM creation.
+                    unsafe { crate::mm::dealloc_frame(phys); }
                 }
-                return u64::MAX;
+                return errno::err(errno::ENOMEM);
             }
         }
     }
 
-    obj.page_count = n;
-    obj.owner_slot = owner_slot;
-    obj.ref_count  = 0;
-    obj.valid      = true;
-
-    slot as u64
-}
-
-/// SYS_SHM_MAP(handle, virt_hint, flags, cr3) → عنوان | u64::MAX
-pub unsafe fn sys_shm_map(handle: u64, virt_hint: u64, flags: u64, cr3: u64, caller_slot: usize) -> u64 {
-    let h = handle as usize;
-    if h >= MAX_SHM_OBJECTS { return u64::MAX; }
-
-    let mut table = SHM_TABLE.lock();
-    let obj = &mut table.objects[h];
-    if !obj.valid { return u64::MAX; }
-    // P53-fix: رفض الربط إن لم يكن المستدعي مالكاً أو مُمنَحاً صراحةً
-    if !obj.is_granted(caller_slot) { return u64::MAX; }
-
-    use crate::mm::layout::{USER_CODE_BASE, USER_SPACE_END};
-    let virt_base = virt_hint & !0xFFF;
-    let pages     = obj.page_count;
-    let virt_end  = virt_base.saturating_add(pages as u64 * PAGE_SIZE as u64);
-    if virt_base < USER_CODE_BASE { return u64::MAX; }
-    if virt_end  > USER_SPACE_END { return u64::MAX; }
-
-    let writable = (flags & SHM_WRITE as u64) != 0;
-    // P66-fix: فرض PTE_NO_EXEC إلزامياً على جميع صفحات الذاكرة المشتركة
-    // بدونه: كل صفحة SHM قابلة للتنفيذ (bit63=0) → هجوم Shellcode injection
-    // الذاكرة المشتركة للبيانات حصراً — الكود يُحمَّل فقط من ELF موثوق عبر spawn_from_elf
-    let mut pte_flags = PTE_USER | PTE_NO_EXEC;
-    if writable { pte_flags |= PTE_WRITABLE; }
-
-    // P169-fix: قبل ربط أي صفحة، تحقق من عدم التقاطع مع VMAs مسجّلة.
-    // sys_mmap يفحص task.vma فقط — إذا لم نسجّل shm في vma، يعتقد sys_mmap أن
-    // النطاق [virt_base, virt_end) فارغ ويمنح نفس العنوان للتطبيق → يكتب فوق SHM.
-    let tasks = crate::sched::tasks_ptr();
-    let task = match &mut (*tasks)[caller_slot] {
-        Some(t) => t,
-        None    => return u64::MAX,
+    let owner_pid = crate::sched::slot_pid(owner_slot);
+    let slot = {
+        let mut table = SHM_TABLE.lock();
+        let Some(s) = table.find_free() else {
+            drop(table);
+            for &phys in &frames {
+                // SAFETY: SHM table full; returning all unreferenced frames to PMM.
+                unsafe { crate::mm::dealloc_frame(phys); }
+            }
+            return errno::err(errno::ENOSPC);
+        };
+        let obj = &mut table.objects[s];
+        obj.frames = frames;
+        obj.page_count = n;
+        obj.owner_slot = owner_slot;
+        obj.owner_pid  = owner_pid;
+        obj.ref_count.store(0, Ordering::Relaxed);
+        obj.valid      = true;
+        s
     };
 
-    // P169-fix: فحص التقاطع مع VMAs الموجودة قبل أي تعديل لجداول الصفحات
-    use crate::mm::vma::check_hint;
-    if !check_hint(&task.vma, virt_base, pages) {
-        return u64::MAX; // العنوان محجوز مسبقاً → رفض لمنع التداخل
-    }
-
-    for i in 0..pages {
-        let phys = obj.frames[i];
-        let virt = virt_base + (i * PAGE_SIZE) as u64;
-        if map_page_in(cr3, virt, phys, pte_flags).is_err() {
-            // P113-fix: Rollback — فك ربط الصفحات من 0..i قبل الخروج بالخطأ.
-            // بدون هذا: الصفحات 0..i تبقى مربوطة في cr3 لكن كائن SHM لا يعلم بها،
-            // فعند موت العملية يقوم free_user_address_space بتحرير إطاراتها (Double Free).
-            for j in 0..i {
-                let rollback_virt = virt_base + (j * PAGE_SIZE) as u64;
-                unmap_page_in(cr3, rollback_virt);
+    let cap = Capability::new(CapType::ShmHandle, slot as u64, CAP_READ | CAP_WRITE | CAP_GRANT);
+    let granted = crate::sched::with_sched(|st| {
+        st.task_mut(owner_slot)
+            .and_then(|t| t.caps.grant(cap).ok())
+    });
+    match granted {
+        Some(cap_idx) => {
+            crate::sched::with_sched(|_| {
+                cdt_register_root(CapRef { task_slot: owner_slot, cap_slot: cap_idx });
+            });
+            cap_idx as u64
+        }
+        None => {
+            let cleanup = {
+                let mut table = SHM_TABLE.lock();
+                if table.objects[slot].valid {
+                    Some(table.objects[slot].take_reset())
+                } else {
+                    None
+                }
+            };
+            if let Some(to_free) = cleanup {
+                for phys in to_free {
+                    if phys != 0 {
+                        // SAFETY: CSpace full on creation; returning unmapped frames to PMM.
+                        unsafe { crate::mm::dealloc_frame(phys); }
+                    }
+                }
             }
-            return u64::MAX;
+            errno::err(errno::ENOSPC)
         }
     }
-
-    obj.ref_count = obj.ref_count.saturating_add(1);
-    // P43-fix: تسجيل ربط المستدعي في مصفوفة الربط المستقلة
-    // بدلاً من الكتابة فوق mapped_cr3 وحيد وفقدان سجل العملية السابقة
-    if !obj.add_mapping(cr3, virt_base) {
-        // امتلأت مصفوفة الربط — تراجع عن الربط
-        obj.ref_count = obj.ref_count.saturating_sub(1);
-        for i in 0..pages {
-            let virt = virt_base + (i * PAGE_SIZE) as u64;
-            let _ = unmap_page_in(cr3, virt);
-        }
-        return u64::MAX;
-    }
-
-    // P169-fix: تسجيل VMA للنطاق المربوط لمنع sys_mmap من منح نفس العنوان مرة أخرى
-    let prot = PROT_READ | if writable { PROT_WRITE } else { 0 };
-    let region = VmaRegion { virt_start: virt_base, page_count: pages, prot };
-    if !vma_insert(&mut task.vma, region) {
-        // vma[] ممتلئة — تراجع عن الربط والإحصاء
-        obj.ref_count = obj.ref_count.saturating_sub(1);
-        obj.remove_mapping(cr3); // P169-fix: إزالة السجل من مصفوفة الربط
-        for i in 0..pages {
-            let virt = virt_base + (i * PAGE_SIZE) as u64;
-            let _ = unmap_page_in(cr3, virt);
-        }
-        return u64::MAX;
-    }
-
-    virt_hint
 }
 
-/// SYS_SHM_GRANT(handle, caller_slot, target_pid) → 0 | u64::MAX
-///
-/// P53-fix: نموذج الصلاحية (Grant-Token Model).
-/// لا يرسم أي صفحات في فضاء الضحية مباشرةً — يسجّل فقط أن target_slot
-/// مخوّل لاستدعاء sys_shm_map على هذا الـ handle لاحقاً بمحض إرادته.
-/// يمنع حقن الكود وتلف فضاء العنوان دون موافقة العملية الضيف.
-///
-/// P119-fix: target_pid هو PID حقيقي لا slot index.
-///   - يترجم PID → slot عبر find_task_slot() لمنع Slot-Reuse Hijacking.
-///   - يرفض المنح إذا كانت الخانة شاغرة أو ميتة.
-///   - يمنع تسجيل خانة شاغرة ثم يستغلها عملية جديدة تُخصَّص لها لاحقاً.
-pub unsafe fn sys_shm_grant(handle: u64, caller_slot: usize, target_pid: u64) -> u64 {
-    let h = handle as usize;
-    if h >= MAX_SHM_OBJECTS { return u64::MAX; }
+/// `SYS_SHM_MAP(handle, virt_hint, flags, page_offset, map_pages) → virt_addr | errno`
+pub fn sys_shm_map(
+    handle: u64,
+    virt_hint: u64,
+    flags: u64,
+    page_offset: u64,
+    map_pages: u64,
+    cr3: u64,
+    caller_slot: usize,
+) -> u64 {
+    let Some((h, cap_rights, cap_key)) = resolve_shm_handle(caller_slot, handle) else {
+        return errno::err(errno::EBADF);
+    };
+    if h >= MAX_SHM_OBJECTS { return errno::err(errno::EBADF); }
+
+    let writable = (flags & SHM_WRITE as u64) != 0;
+    if writable && (cap_rights & CAP_WRITE) == 0 {
+        return errno::err(errno::EACCES);
+    }
+    if (cap_rights & CAP_READ) == 0 {
+        return errno::err(errno::EACCES);
+    }
+
+    let mut table = SHM_TABLE.lock();
+    let obj = &mut table.objects[h];
+    if !obj.valid { return errno::err(errno::ENOENT); }
+    if !obj.is_granted(caller_slot) {
+        return errno::err(errno::EACCES);
+    }
+
+    let off = page_offset as usize;
+    if off >= obj.page_count {
+        return errno::err(errno::ERANGE);
+    }
+    let pages = if map_pages == 0 {
+        obj.page_count - off
+    } else {
+        map_pages as usize
+    };
+    if pages == 0 || off.checked_add(pages).map_or(true, |end| end > obj.page_count) {
+        return errno::err(errno::ERANGE);
+    }
+
+    use crate::mm::layout::{USER_CODE_BASE, USER_HEAP_BASE, USER_SPACE_END};
+    let tg_idx = crate::sched::slot_tg_idx(caller_slot);
+    let virt_base = if virt_hint == 0 {
+        match crate::mm::aspace::with_group(tg_idx, |g| {
+            find_free_virt_from(&g.vma, USER_HEAP_BASE, pages)
+        })
+        .flatten()
+        {
+            Some(v) => v,
+            None => return errno::err(errno::ENOMEM),
+        }
+    } else {
+        let vb = virt_hint & !0xFFF;
+        let virt_end = vb.saturating_add((pages as u64).saturating_mul(PAGE_SIZE as u64));
+        if vb < USER_CODE_BASE || virt_end > USER_SPACE_END {
+            return errno::err(errno::EINVAL);
+        }
+        let vma_free = crate::mm::aspace::with_group(tg_idx, |g| check_hint(&g.vma, vb, pages))
+            .unwrap_or(false);
+        if !vma_free {
+            return errno::err(errno::ENOMEM);
+        }
+        vb
+    };
+
+    let mut pte_flags = PTE_USER | PTE_NO_EXEC | crate::mm::vmm::PTE_SHM;
+    if writable { pte_flags |= PTE_WRITABLE; }
+
+    for i in 0..pages {
+        let phys = obj.frames[off + i];
+        let virt = virt_base + (i * PAGE_SIZE) as u64;
+        // SAFETY: `virt` was verified unused in VMA bounds and `phys` belongs to valid `obj.frames` tagged `PTE_SHM`.
+        if unsafe { map_page_in(cr3, virt, phys, pte_flags) }.is_err() {
+            for j in 0..i {
+                let rollback_virt = virt_base + (j * PAGE_SIZE) as u64;
+                // SAFETY: Rollback SHM mappings on partial failure.
+                unsafe { unmap_page_in(cr3, rollback_virt); }
+            }
+            return errno::err(errno::ENOMEM);
+        }
+    }
+
+    obj.ref_count.fetch_add(1, Ordering::AcqRel);
+    if !obj.add_mapping(cr3, virt_base, pages, caller_slot, cap_key) {
+        obj.ref_count.fetch_sub(1, Ordering::AcqRel);
+        for i in 0..pages {
+            let virt = virt_base + (i * PAGE_SIZE) as u64;
+            // SAFETY: Rollback SHM mappings when mapping array is full.
+            unsafe { unmap_page_in(cr3, virt); }
+        }
+        return errno::err(errno::ENOSPC);
+    }
+
+    let prot = PROT_READ | PROT_SHM | if writable { PROT_WRITE } else { 0 };
+    let region = VmaRegion { virt_start: virt_base, page_count: pages, prot };
+    let vma_ok = crate::mm::aspace::with_group_mut(tg_idx, |g| vma_insert(&mut g.vma, region))
+        .unwrap_or(false);
+    if !vma_ok {
+        obj.ref_count.fetch_sub(1, Ordering::AcqRel);
+        obj.remove_mapping_exact(cr3, virt_base);
+        for i in 0..pages {
+            let virt = virt_base + (i * PAGE_SIZE) as u64;
+            // SAFETY: Rollback SHM mappings on VMA table overflow.
+            unsafe { unmap_page_in(cr3, virt); }
+        }
+        return errno::err(errno::ENOSPC);
+    }
+
+    virt_base
+}
+
+/// `SYS_SHM_GRANT(handle, caller_slot, target_pid) → 0 | u64::MAX`
+pub fn sys_shm_grant(handle: u64, caller_slot: usize, target_pid: u64) -> u64 {
+    let Some((h, cap_rights, _)) = resolve_shm_handle(caller_slot, handle) else {
+        return u64::MAX;
+    };
+    if h >= MAX_SHM_OBJECTS || (cap_rights & CAP_GRANT) == 0 {
+        return u64::MAX;
+    }
 
     let mut table = SHM_TABLE.lock();
     let obj = &mut table.objects[h];
     if !obj.valid { return u64::MAX; }
-    // فقط المالك يستطيع منح صلاحية الوصول
     if obj.owner_slot != caller_slot { return u64::MAX; }
 
-    // P119-fix: ترجمة target_pid → target_slot مع التحقق من حياة العملية
-    // يمنع تسجيل خانة عشوائية بدلاً من العملية المقصودة، ويمنع منح صلاحية لخانة ميتة/فارغة
-    let tasks = crate::sched::tasks_ptr();
-    let target_slot = match (*tasks).iter().position(|t| {
-        t.as_ref().map_or(false, |task| {
-            task.pid == target_pid
-                && task.state != crate::sched::task::TaskState::Exited
-                && task.state != crate::sched::task::TaskState::Dead
-        })
+    let target_slot = match crate::sched::with_sched(|st| {
+        st.find_slot(target_pid).filter(|&s| st.is_alive(s))
     }) {
         Some(s) => s,
-        None    => return u64::MAX, // العملية غير موجودة أو ميتة
+        None    => return u64::MAX,
     };
 
     if obj.grant_slot(target_slot) { 0 } else { u64::MAX }
 }
 
-/// SYS_SHM_UNMAP(handle, caller_slot, caller_cr3) → 0 | u64::MAX
-///
-/// P43-fix: يبحث عن سجل CR3 المستدعي في مصفوفة الربط، ثم يفك ربط صفحاته
-/// بشكل مستقل دون المساس بأرباط العمليات الأخرى.
-/// فحص الملكية: المالك (owner_slot) أو أي عملية لها سجل في mappings[].
-pub unsafe fn sys_shm_unmap(handle: u64, caller_slot: usize, caller_cr3: u64) -> u64 {
-    let h = handle as usize;
+/// `SYS_SHM_UNMAP(handle, caller_slot, caller_cr3) → 0 | u64::MAX`
+pub fn sys_shm_unmap(handle: u64, caller_slot: usize, caller_cr3: u64) -> u64 {
+    let Some((h, _, cap_key)) = resolve_shm_handle(caller_slot, handle) else {
+        return u64::MAX;
+    };
     if h >= MAX_SHM_OBJECTS { return u64::MAX; }
 
-    let mut table = SHM_TABLE.lock();
-    let obj = &mut table.objects[h];
-    if !obj.valid { return u64::MAX; }
+    let mut freed_frames: Option<Vec<u64>> = None;
+    {
+        let mut table = SHM_TABLE.lock();
+        let obj = &mut table.objects[h];
+        if !obj.valid { return u64::MAX; }
 
-    // فحص الصلاحية: المالك أو عملية مسجّلة في مصفوفة الربط
-    let is_owner  = obj.owner_slot == caller_slot;
-    let is_mapper = caller_cr3 != 0 && obj.find_mapping_by_cr3(caller_cr3).is_some();
-    if !is_owner && !is_mapper { return u64::MAX; } // EACCES
+        let is_owner  = obj.owner_slot == caller_slot;
+        let is_mapper = caller_cr3 != 0
+            && obj.mappings.iter().any(|m| {
+                m.is_active()
+                    && m.cr3 == caller_cr3
+                    && (cap_key == u64::MAX || (m.task_slot == caller_slot && m.cap_slot == cap_key))
+            });
+        if !is_owner && !is_mapper { return u64::MAX; }
 
-    // P43-fix: فك ربط صفحات المستدعي فقط عبر سجله المستقل
-    // P112-fix: إنقاص ref_count فقط إذا كان للمستدعي سجل ربط حقيقي (remove_mapping نجح).
-    // إذا كان المالك يستدعي sys_shm_unmap دون أن يكون قد ربط الكائن في فضاء عنوانه،
-    // فلا يجوز له إنقاص عداد مراجع الضيوف → يمنع تحرير إطارات لا يزال الضيوف يستخدمونها (UAF/Double Free).
-    let did_unmap = if caller_cr3 != 0 {
-        if let Some((cr3, virt_base)) = obj.remove_mapping(caller_cr3) {
-            for i in 0..obj.page_count {
-                let virt = virt_base + (i * PAGE_SIZE) as u64;
-                unmap_page_in(cr3, virt);
-            }
-            true // ربط حقيقي أُزيل → يُعدّ كمرجع
-        } else {
-            false // المستدعي لم يربط الكائن → لا تلمس ref_count
-        }
-    } else {
-        false
-    };
-
-    if did_unmap && obj.ref_count > 0 { obj.ref_count -= 1; }
-
-    if obj.ref_count == 0 {
-        // آخر مرجع — نصفّر الإطارات ونحررها
-        for i in 0..obj.page_count {
-            if obj.frames[i] != 0 {
-                // تصفير الإطار الفيزيائي قبل التحرير لمنع تسريب بيانات العمليات السابقة
-                core::ptr::write_bytes(obj.frames[i] as *mut u8, 0, PAGE_SIZE);
-                crate::mm::dealloc_frame(obj.frames[i]);
-                obj.frames[i] = 0;
+        if caller_cr3 != 0 {
+            let tg_idx = crate::sched::slot_tg_idx(caller_slot);
+            while let Some((cr3, virt_base, pages)) = obj.remove_mapping_for_cap(caller_cr3, caller_slot, cap_key) {
+                for i in 0..pages {
+                    let virt = virt_base + (i * PAGE_SIZE) as u64;
+                    // SAFETY: Unmapping caller's recorded SHM subrange in its address space.
+                    unsafe { unmap_page_in(cr3, virt); }
+                }
+                crate::mm::aspace::with_group_mut(tg_idx, |g| {
+                    let _ = vma_remove_shm(&mut g.vma, virt_base, pages);
+                });
+                if obj.ref_count.load(Ordering::Acquire) > 0 {
+                    obj.ref_count.fetch_sub(1, Ordering::AcqRel);
+                }
             }
         }
-        *obj = ShmObject::empty();
+
+        if obj.ref_count.load(Ordering::Acquire) == 0 {
+            freed_frames = Some(obj.take_reset());
+        }
+    }
+
+    if let Some(frames) = freed_frames {
+        for phys in frames {
+            if phys != 0 {
+                // SAFETY: `ref_count == 0`; zeroing and releasing unmapped SHM frame outside lock.
+                unsafe {
+                    core::ptr::write_bytes(crate::mm::phys_to_virt_ptr(phys), 0, PAGE_SIZE);
+                    crate::mm::dealloc_frame(phys);
+                }
+            }
+        }
     }
     0
 }
 
-/// P34+P43-fix: تنظيف SHM عند موت عملية — يُستدعى من reap_dead_task قبل free_user_address_space
-///
-/// يُعالج حالتين باستخدام مصفوفة الربط المستقلة (P43):
-/// 1. slot هو المالك: ref_count--, إذا وصل لـ 0 → حرّر الإطارات
-/// 2. slot هو مستخدم (يملكه غيره): فك الربط من فضاء العنوان فقط + ref_count--
-///
-/// الاستدعاء قبل free_user_address_space يضمن أن PTEs لصفحات SHM تُصفَّر أولاً،
-/// فلا تحررها free_user_address_space بشكل أعمى (Double-Free Prevention).
-pub unsafe fn reap_task_shm(slot: usize) {
-    // جلب CR3 للعملية الميتة قبل قفل الجدول
-    let aspace: u64 = {
-        let tasks = crate::sched::tasks_ptr();
-        (*tasks)[slot].as_ref().map_or(0, |t| t.aspace_root)
-    };
+/// P34+P43-fix + Thread Groups: تنظيف SHM عند خروج خيط أو آخر خيط في مجموعة فضاء العنونة
+pub fn reap_aspace_shm(
+    slot: usize,
+    aspace: u64,
+    teardown_cr3: bool,
+    sibling_handoff: Option<(usize, u64)>,
+) {
+    let mut to_free: Vec<Vec<u64>> = Vec::new();
 
-    let mut table = SHM_TABLE.lock();
-    for obj in table.objects.iter_mut() {
-        if !obj.valid { continue; }
+    {
+        let mut table = SHM_TABLE.lock();
+        for obj in table.objects.iter_mut() {
+            if !obj.valid { continue; }
 
-        // هل للعملية الميتة سجل ربط في هذا الكائن؟
-        let mapping = if aspace != 0 { obj.remove_mapping(aspace) } else { None };
-        // P53-fix: سحب أي منح كانت للعملية الميتة (لو كانت ضيفاً مُمنَحاً)
-        obj.revoke_grant(slot);
-
-        if obj.owner_slot == slot {
-            // الحالة 1: slot هو المالك
-            // فك الربط من mappings[] أولاً لمنع free_user_address_space من تحرير الإطارات
-            if let Some((cr3, virt_base)) = mapping {
-                for i in 0..obj.page_count {
-                    let virt = virt_base + (i * crate::mm::PAGE_SIZE) as u64;
-                    crate::mm::vmm::unmap_page_in(cr3, virt);
-                }
-                // P94-fix: نُنقص ref_count فقط إذا كان المالك قد ربط الذاكرة فعلاً (mapping.is_some())
-                // إذا لم يستدعِ المالك sys_shm_map قط (mapping.is_none):
-                //   ref_count يمثّل عدد الضيوف المرتبطين → لا نُنقصه → الإطارات تبقى صالحة للضيوف.
-                if obj.ref_count > 0 { obj.ref_count -= 1; }
-            }
-            // إذا كان ref_count وصل لصفر (بعد الإنقاص أعلاه، أو لم يكن هناك ضيوف أصلاً):
-            // تحرير الإطارات الفيزيائية وإعادة تهيئة الكائن
-            if obj.ref_count == 0 {
-                for i in 0..obj.page_count {
-                    if obj.frames[i] != 0 {
-                        crate::mm::dealloc_frame(obj.frames[i]);
-                        obj.frames[i] = 0;
+            if !teardown_cr3 {
+                if obj.owner_slot == slot {
+                    if let Some((new_slot, new_pid)) = sibling_handoff {
+                        obj.owner_slot = new_slot;
+                        obj.owner_pid  = new_pid;
+                        let _ = obj.grant_slot(new_slot);
                     }
                 }
-                *obj = ShmObject::empty();
+                obj.revoke_grant(slot);
+                continue;
             }
-        } else if let Some((cr3, virt_base)) = mapping {
-            // الحالة 2: slot هو مستخدم (يملكه غيره) — فك الربط + ref_count--
-            for i in 0..obj.page_count {
-                let virt = virt_base + (i * crate::mm::PAGE_SIZE) as u64;
-                crate::mm::vmm::unmap_page_in(cr3, virt);
-            }
-            if obj.ref_count > 0 { obj.ref_count -= 1; }
-            // P147-fix: إذا وصل ref_count=0 والمالك ميت (owner_slot != slot أي المالك سبق وخرج)،
-            // نحرر الإطارات الفيزيائية ونُعيد تهيئة الخانة.
-            // بدون هذا: الإطارات وخانة SHM_TABLE تبقى مسربة للأبد رغم موت الجميع.
-            if obj.ref_count == 0 {
-                // تحقق أن المالك ليس حياً (إذا كان حياً سيُحرر لاحقاً بنفسه عبر reap الخاص به)
-                let owner_alive = {
-                    let tasks = crate::sched::tasks_ptr();
-                    (*tasks)[obj.owner_slot].as_ref().map_or(false, |t| {
-                        t.state != crate::sched::task::TaskState::Exited
-                            && t.state != crate::sched::task::TaskState::Dead
-                    })
-                };
-                if !owner_alive {
-                    // المالك ميت وآخر ضيف خرج — حرّر الإطارات وأعد الخانة
-                    for i in 0..obj.page_count {
-                        if obj.frames[i] != 0 {
-                            crate::mm::dealloc_frame(obj.frames[i]);
-                            obj.frames[i] = 0;
-                        }
+
+            obj.revoke_grant(slot);
+            if aspace != 0 {
+                while let Some((cr3, virt_base, pages)) = obj.remove_mapping(aspace) {
+                    for i in 0..pages {
+                        let virt = virt_base + (i * PAGE_SIZE) as u64;
+                        // SAFETY: Removing SHM mapping from dead group's address space prior to free_user_address_space.
+                        unsafe { unmap_page_in(cr3, virt); }
                     }
-                    *obj = ShmObject::empty();
+                    if obj.ref_count.load(Ordering::Acquire) > 0 {
+                        obj.ref_count.fetch_sub(1, Ordering::AcqRel);
+                    }
+                }
+            }
+
+            if obj.ref_count.load(Ordering::Acquire) == 0 {
+                let owner_dead = obj.owner_slot == slot || !crate::sched::with_task(obj.owner_slot, |t| {
+                    t.pid == obj.owner_pid
+                        && t.state != crate::sched::task::TaskState::Exited
+                        && t.state != crate::sched::task::TaskState::Dead
+                }).unwrap_or(false);
+                if owner_dead {
+                    let _ = to_free.try_reserve(1);
+                    to_free.push(obj.take_reset());
+                }
+            }
+        }
+    }
+
+    for frames in to_free {
+        for phys in frames {
+            if phys != 0 {
+                // SAFETY: Owner/mappings dead and zero references remain; releasing frame outside lock.
+                unsafe {
+                    core::ptr::write_bytes(crate::mm::phys_to_virt_ptr(phys), 0, PAGE_SIZE);
+                    crate::mm::dealloc_frame(phys);
                 }
             }
         }
     }
 }
+

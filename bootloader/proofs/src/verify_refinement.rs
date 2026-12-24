@@ -53,14 +53,17 @@ fn elf_segment_valid(
     }
 }
 
-/// مستخرجة من: bootloader/src/mmap.rs
+/// مستخرجة من: bootloader/src/mmap.rs (بعد إصلاح Issue-2)
 /// الغرض: تصنيف EFI memory type إلى Free/Reserved
+/// [Issue-2 Fix]: EFI_LOADER_CODE/DATA (1,2) → Reserved
+/// [Issue-2 Fix]: EFI_UNUSABLE_MEMORY (8) → Reserved
+/// [Issue-2 Fix]: EFI_ACPI_RECLAIM_MEMORY = 9 (وليس 8)
 #[inline]
 fn classify_efi_memory(efi_type: u32) -> &'static str {
     match efi_type {
-        1 | 2 | 3 | 4 | 7 => "FREE",
-        8                  => "ACPI_RECLAIM",
-        _                  => "RESERVED",
+        3 | 4 | 7 => "FREE",          // BOOT_SERVICES + CONVENTIONAL فقط
+        9          => "ACPI_RECLAIM",  // EFI_ACPI_RECLAIM = 9
+        _          => "RESERVED",     // يشمل: 1 (Loader), 2 (Loader), 8 (Unusable)
     }
 }
 
@@ -144,10 +147,11 @@ pub fn verify_refinement_memory_classify() {
     kani::assume(efi_type <= 0x8000_0000);
 
     // مقارنة enum بدلاً من &str — مقارنة عدد صحيح بدل memcmp
+    // [Issue-2 Fix]: يطابق classify_efi_memory المُصحَّحة
     let kind: MemKind = match efi_type {
-        1 | 2 | 3 | 4 | 7 => MemKind::Free,
-        8                  => MemKind::AcpiReclaim,
-        _                  => MemKind::Reserved,
+        3 | 4 | 7 => MemKind::Free,       // BOOT_SERVICES + CONVENTIONAL فقط
+        9          => MemKind::AcpiReclaim, // EFI_ACPI_RECLAIM = 9
+        _          => MemKind::Reserved,   // يشمل 1 (Loader), 2 (Loader), 8 (Unusable)
     };
 
     let valid = kind == MemKind::Free

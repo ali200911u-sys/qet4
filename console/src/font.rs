@@ -17,14 +17,13 @@ pub const CHAR_H:       usize = 16;  // ارتفاع الحرف بالبكسل (
 const PSF1_MAGIC0:      u8    = 0x36;
 const PSF1_MAGIC1:      u8    = 0x04;
 const PSF1_HEADER_SIZE: usize = 4;   // [magic0, magic1, mode, char_size]
-#[allow(dead_code)]
-const FONT_GLYPHS:      usize = 256; // PSF1 يدعم 256 حرف
 
 /// بيانات ملف الخط النقطي مضمّنة مباشرة
 static FONT_DATA: &[u8] = include_bytes!("font_data.psf");
 
 // صمام الأمان الثابت في وقت التحويل
 const _FONT_MIN_SIZE_CHECK: () = {
+    const FONT_GLYPHS: usize = 256; // PSF1 يدعم 256 حرف
     let expected = PSF1_HEADER_SIZE + FONT_GLYPHS * CHAR_H;
     if FONT_DATA.len() < expected {
         panic!("font_data.psf is too small for a valid PSF1 font");

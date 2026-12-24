@@ -13,7 +13,9 @@
 
 // ── ثوابت من البوتلودر (مطابقة لـ main.rs) ──────────────────────────────
 const STACK_SIZE:      usize = 64 * 1024;  // 64KB
-const MAX_BOOT_INFO:   usize = 4096;       // حجم BootInfo ≤ 4KB
+// [Issue-2 Fix]: MAX_BOOT_INFO كان 4096 لكن sizeof(BootInfo) > 6KB فعلياً
+// نستخدم 8192 (8KB) ≥ أي حجم متوقع لـ BootInfo مع هامش أمان
+const MAX_BOOT_INFO:   usize = 8192;       // ≥ sizeof(BootInfo) الفعلي (~6.5KB)
 
 // ─────────────────────────────────────────────────────────────────────────────
 // [1] إثبات: محاذاة المكدس RSP ≡ 0 (mod 16)
@@ -58,7 +60,7 @@ pub fn verify_rdi_boot_info_valid() {
     kani::assume(boot_info_addr >= 0x100000);          // فوق 1MB
     // تصحيح: boot_info_addr + MAX_BOOT_INFO يجب أن يبقى ≤ 4GB
     // 0xFFFF_FF00 + 4096 = 0x1_0000_0F00 > 4GB ← خطأ قديم
-    kani::assume(boot_info_addr <= 0xFFFF_EFFF_u64);  // addr+4KB ≤ 0xFFFF_FFFF < 4GB
+    kani::assume(boot_info_addr <= 0x1_0000_0000u64 - boot_info_size); // addr + 8KB ≤ 4GB
     kani::assume(boot_info_addr % 8 == 0);             // محاذاة u64 أساسية
 
     // ===== الإثبات =====

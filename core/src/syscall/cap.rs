@@ -37,15 +37,11 @@ use crate::cap::{Capability, CapType, CAP_GRANT};
 /// 1. يجب أن يملك المانح الصلاحية مع حق CAP_GRANT على نفس الكائن
 /// 2. الحقوق الممنوحة يجب أن تكون مجموعة فرعية من حقوق المانح (Right Attenuation)
 /// 3. العملية المستقبِلة يجب أن تكون حيّة وصالحة
-pub fn sys_cap_grant(target_slot_raw: u64, cap_type_raw: u64, target_val: u64, rights_raw: u64) -> u64 {
+/// SYS_CAP_GRANT(target_pid, cap_type, target_val, rights) → 0 | u64::MAX
+pub fn sys_cap_grant(target_pid: u64, cap_type_raw: u64, target_val: u64, rights_raw: u64) -> u64 {
     let caller_slot = sched::current_slot();
-    let target_slot = target_slot_raw as usize;
     let rights = rights_raw as u8;
 
-    if target_slot >= sched::task::MAX_TASKS { return u64::MAX; }
-    if target_slot == caller_slot { return u64::MAX; } // لا يمكن منح نفسك (لا معنى له)
-
-    // تحويل cap_type_raw → CapType
     let cap_type = match cap_type_raw {
         0 => CapType::Spawn,
         1 => CapType::Irq,
@@ -53,67 +49,65 @@ pub fn sys_cap_grant(target_slot_raw: u64, cap_type_raw: u64, target_val: u64, r
         3 => CapType::ShmHandle,
         4 => CapType::Endpoint,
         5 => CapType::DeviceMap,
+        6 => CapType::Untyped,
+        7 => CapType::EndpointObj,
         _ => return u64::MAX,
     };
 
-    unsafe {
-        let tasks = sched::tasks_ptr();
-
-        // P141-fix: قفل SCHED_LOCK لحماية CSpace من سباق البيانات في SMP
-        // يمنع تعديل t.caps أثناء قراءتها من نواة أخرى تُشغّل نفس العملية
-        let _sched_guard = sched::acquire_sched_lock();
-
-        // تحقق من حياة العملية المستقبِلة
-        match &(*tasks)[target_slot] {
-            Some(t) if t.state == crate::sched::task::TaskState::Exited
-                    || t.state == crate::sched::task::TaskState::Dead => return u64::MAX,
-            None => return u64::MAX,
-            _ => {}
+    let granted_ep = sched::with_sched(|st| {
+        let target_slot = match st.find_slot(target_pid) {
+            Some(s) if s < sched::task::MAX_TASKS => s,
+            _ => return None,
+        };
+        if target_slot == caller_slot || !st.is_alive(target_slot) {
+            return None;
         }
 
-        // استخرج CSpace المانح للتحقق من صلاحيته
-        // نُنهي الـ borrow على (*tasks) قبل أن نُعدّل target_slot
-        let caller_cap_owned: Capability = {
-            match &(*tasks)[caller_slot] {
-                Some(t) => {
-                    match t.caps.lookup_target(cap_type, target_val, CAP_GRANT) {
-                        Ok(cap) => *cap, // copy قبل إطلاق المستعير
-                        Err(_) => return u64::MAX,
-                    }
-                }
-                None => return u64::MAX,
-            }
+        let caller_cap_owned: Capability = match st.task(caller_slot) {
+            Some(t) => match t.caps.lookup_target(cap_type, target_val, CAP_GRANT) {
+                Ok(cap) => *cap,
+                Err(_) => return None,
+            },
+            None => return None,
         };
 
-        // اشتقاق صلاحية بحقوق جزئية (Right Attenuation — لا تصعيد ممكن)
-        // P173-fix: Target Attenuation — إذا كان المانح يملك Wildcard (target=u64::MAX)،
-        // يجب أن تكون الصلاحية المشتقة مقيدة بالهدف المحدد صراحةً (target_val).
-        // بدون هذا: derive تحتفظ بـ target=u64::MAX → الهدف يحصل على Wildcard كاملة
-        // بدلاً من تقييده بجهاز واحد فقط (انهيار Least Privilege).
         let derived = match caller_cap_owned.derive_with_target(rights, target_val) {
             Ok(d) => d,
-            Err(_) => return u64::MAX,
+            Err(_) => return None,
         };
 
-        // منح الصلاحية المشتقة للعملية المستقبِلة
-        match &mut (*tasks)[target_slot] {
-            Some(t) => {
-                if t.caps.grant(derived).is_ok() { 0 } else { u64::MAX }
-            }
-            None => u64::MAX,
+        let parent_idx: u16 = match st.task(caller_slot) {
+            Some(t) => t.caps.find_index(cap_type, target_val).unwrap_or(0),
+            None => 0,
+        };
+
+        match st.task_mut(target_slot) {
+            Some(t) => match t.caps.grant_derived(derived, parent_idx) {
+                Ok(new_cap_idx) => {
+                    qet4_cap::cdt::cdt_link_child(
+                        qet4_cap::cdt::CapRef { task_slot: caller_slot, cap_slot: parent_idx as usize },
+                        qet4_cap::cdt::CapRef { task_slot: target_slot, cap_slot: new_cap_idx },
+                    );
+                    Some((derived.cap_type, derived.target, derived.rights))
+                }
+                Err(_) => None,
+            },
+            None => None,
         }
+    });
+    match granted_ep {
+        Some((CapType::EndpointObj, target, r)) => {
+            crate::ipc::endpoint::on_cap_added(target as usize, r);
+            0
+        }
+        Some(_) => 0,
+        None => u64::MAX,
     }
 }
 
-/// SYS_CAP_REVOKE(target_slot, cap_type, target_val) → 0 | u64::MAX
-///
-/// يُلغي صلاحية مُفوَّضة من العملية الحالية إلى `target_slot`.
-/// يتطلب امتلاك المانح الأصلي لـ CAP_GRANT على نفس الكائن.
-pub fn sys_cap_revoke(target_slot_raw: u64, cap_type_raw: u64, target_val: u64) -> u64 {
+/// SYS_CAP_REVOKE(target_pid, cap_type, target_val) → 0 | u64::MAX
+pub fn sys_cap_revoke(target_pid: u64, cap_type_raw: u64, target_val: u64) -> u64 {
     let caller_slot = sched::current_slot();
-    let target_slot = target_slot_raw as usize;
-
-    if target_slot >= sched::task::MAX_TASKS { return u64::MAX; }
 
     let cap_type = match cap_type_raw {
         0 => CapType::Spawn,
@@ -122,45 +116,52 @@ pub fn sys_cap_revoke(target_slot_raw: u64, cap_type_raw: u64, target_val: u64) 
         3 => CapType::ShmHandle,
         4 => CapType::Endpoint,
         5 => CapType::DeviceMap,
+        6 => CapType::Untyped,
+        7 => CapType::EndpointObj,
         _ => return u64::MAX,
     };
 
-    unsafe {
-        let tasks = sched::tasks_ptr();
-
-        // P141-fix: قفل SCHED_LOCK لحماية CSpace من سباق البيانات في SMP
-        let _sched_guard = sched::acquire_sched_lock();
-
-        // P140-fix: حماية slot 0 (init) من الإلغاء المطلق
-        if target_slot == 0 { return u64::MAX; }
-
-        // تحقق من امتلاك المانح لـ CAP_GRANT (يُثبت أنه المانح الأصلي)
-        let has_grant = match &(*tasks)[caller_slot] {
-            Some(t) => t.caps.lookup_target(cap_type, target_val, CAP_GRANT).is_ok(),
-            None => return u64::MAX,
+    let revoked = sched::with_sched(|st| {
+        let target_slot = match st.find_slot(target_pid) {
+            Some(s) if s < sched::task::MAX_TASKS => s,
+            _ => return None,
         };
-        if !has_grant { return u64::MAX; }
+        if target_slot == 0 { return None; }
 
-        // P140-fix: تحقق من علاقة الأبوة — فقط الأب يستطيع إلغاء صلاحية ابنه
-        // يمنع الـ Peer-to-Peer Revocation: عملية A لا تلغي من عملية B لم تُولِدها
-        let caller_pid = match &(*tasks)[caller_slot] {
-            Some(t) => t.pid,
-            None => return u64::MAX,
+        let caller_pid = match st.task(caller_slot) {
+            Some(t) if t.caps.lookup_target(cap_type, target_val, CAP_GRANT).is_ok() => t.pid,
+            _ => return None,
         };
-        let target_parent_pid = match &(*tasks)[target_slot] {
-            Some(t) => t.parent_pid,
-            None => return u64::MAX,
+        let (target_parent_pid, child_cap_slot) = match st.task(target_slot) {
+            Some(t) => (t.parent_pid, t.caps.find_index(cap_type, target_val).map(|i| i as usize)),
+            None => return None,
         };
-        // العملية المستهدفة يجب أن يكون أبوها هو المستدعي نفسه
-        if target_parent_pid != caller_pid { return u64::MAX; }
-
-        // إلغاء الصلاحية من CSpace العملية الهدف
-        match &mut (*tasks)[target_slot] {
-            Some(t) => {
-                t.caps.revoke(cap_type, target_val).ok();
-                0
-            }
-            None => u64::MAX,
+        if target_parent_pid != caller_pid {
+            return None;
         }
+
+        if let Some(cap_slot) = child_cap_slot {
+            let target_ref = qet4_cap::cdt::CapRef { task_slot: target_slot, cap_slot };
+            qet4_cap::cdt::revoke_capability_recursive(target_ref);
+        }
+
+        match st.task_mut(target_slot) {
+            Some(t) => {
+                let removed_rights = child_cap_slot
+                    .and_then(|s| t.caps.get(s))
+                    .map(|c| (c.cap_type, c.target, c.rights));
+                t.caps.revoke(cap_type, target_val).ok();
+                Some(removed_rights)
+            }
+            None => None,
+        }
+    });
+    match revoked {
+        Some(Some((CapType::EndpointObj, target, r))) => {
+            crate::ipc::endpoint::on_cap_removed(target as usize, r);
+            0
+        }
+        Some(_) => 0,
+        None => u64::MAX,
     }
 }

@@ -15,7 +15,7 @@ use crate::error::SchedError;
 use crate::state::TaskState;
 
 /// أقصى عدد للعمليات المتزامنة
-pub const MAX_TASKS: usize = 32;
+pub const MAX_TASKS: usize = 256;
 
 /// بنية عملية في الحزمة النقية (بدون kernel deps)
 #[derive(Clone, Copy)]

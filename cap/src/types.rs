@@ -39,6 +39,11 @@ pub enum CapType {
     Endpoint,
     /// حجز طوابير DMA وتعيين صفحات MMIO للعتاد (NVMe / GPU)
     DeviceMap,
+    /// [5] ملكية نطاق ذاكرة فيزيائي غير مصنف (Untyped Memory Region)
+    /// تُمنح فقط لعمليات ذات صلاحية إعادة تصنيف الذاكرة (Root Server / Init)
+    Untyped,
+    /// نقطة نهاية IPC كائنية مستقلة قابلة لتمرير القدرات والوسم المشتق (`SYS_EP_CREATE`/`SYS_IPC_OP`)
+    EndpointObj,
 }
 
 // ── بنية القدرة الفردية ──────────────────────────────────────────────
@@ -46,21 +51,31 @@ pub enum CapType {
 /// صلاحية فردية = (نوع + هدف + حقوق)
 ///
 /// الهدف يعتمد على النوع:
-/// - `Irq`       → رقم المقاطعة (0-255)
-/// - `Endpoint`  → PID / slot العملية الهدف
-/// - `ShmHandle` → معرف منطقة الذاكرة المشتركة
-/// - `DeviceMap` → عنوان MMIO الفيزيائي
-/// - `Spawn`/`Io`→ غير مستخدم (يمكن تعيينه 0)
+/// - `Irq`         → رقم المقاطعة (0-255)
+/// - `Endpoint`    → PID / slot العملية الهدف
+/// - `EndpointObj` → معرف نقطة نهاية IPC المستقلة
+/// - `ShmHandle`   → معرف منطقة الذاكرة المشتركة
+/// - `DeviceMap`   → عنوان MMIO الفيزيائي
+/// - `Spawn`/`Io`  → غير مستخدم (يمكن تعيينه 0)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capability {
-    pub cap_type: CapType,
-    pub target:   u64,
-    pub rights:   u8,
+    pub cap_type:    CapType,
+    pub target:      u64,
+    pub rights:      u8,
+    /// Req #4: وسم ثابت يُضبط عند المنح أو الاشتقاق — kernel-only write
+    pub badge:       u64,
+    /// Req #4: فهرس الصلاحية الأصل في CSpace المانح (CDT)
+    pub parent_node: Option<u16>,
 }
 
 impl Capability {
     pub const fn new(cap_type: CapType, target: u64, rights: u8) -> Self {
-        Capability { cap_type, target, rights }
+        Capability { cap_type, target, rights, badge: 0, parent_node: None }
+    }
+
+    /// Req #4: إنشاء صلاحية بـ badge محدد (kernel-only)
+    pub const fn new_badged(cap_type: CapType, target: u64, rights: u8, badge: u64) -> Self {
+        Capability { cap_type, target, rights, badge, parent_node: None }
     }
 
     /// هل تحتوي الصلاحية على الحقوق المطلوبة؟
@@ -70,43 +85,50 @@ impl Capability {
     }
 
     /// اشتقاق صلاحية بحقوق جزئية (Right Attenuation)
-    ///
-    /// يُرجع نسخة مقيّدة — **لا يمكن إضافة حقوق غير موجودة أصلاً**
     pub fn derive(self, new_rights: u8) -> Result<Capability, crate::error::CapError> {
-        // الاشتقاق لا يمكن أن يُعطي حقوقاً أعلى من الأصل
         if new_rights & !self.rights != 0 {
             return Err(crate::error::CapError::EscalationAttempt);
         }
         Ok(Capability {
-            cap_type: self.cap_type,
-            target:   self.target,
-            rights:   new_rights,
+            cap_type:    self.cap_type,
+            target:      self.target,
+            rights:      new_rights,
+            badge:       self.badge,
+            parent_node: None,
+        })
+    }
+
+    /// اشتقاق صلاحية بحقوق جزئية مع تعيين وسم ثابت (`badge`) إذا كان الأصل بلا وسم (`0`)
+    pub fn derive_mint(self, new_rights: u8, new_badge: u64) -> Result<Capability, crate::error::CapError> {
+        if new_rights & !self.rights != 0 {
+            return Err(crate::error::CapError::EscalationAttempt);
+        }
+        let badge = if self.badge != 0 { self.badge } else { new_badge };
+        Ok(Capability {
+            cap_type:    self.cap_type,
+            target:      self.target,
+            rights:      new_rights,
+            badge,
+            parent_node: None,
         })
     }
 
     /// P173-fix: اشتقاق بـ Right Attenuation + Target Attenuation
-    ///
-    /// إذا كان المانح يملك Wildcard (target=u64::MAX)، تُقيَّد الصلاحية المشتقة
-    /// بالهدف المحدد صراحةً (explicit_target) لمنع تسريب Wildcard للعملية المستلمة.
-    /// إذا كان المانح لا يملك Wildcard، تبقى القيمة كما هي (target غير قابل للتوسعة).
     pub fn derive_with_target(self, new_rights: u8, explicit_target: u64) -> Result<Capability, crate::error::CapError> {
-        // Right Attenuation: لا تصعيد في الحقوق
         if new_rights & !self.rights != 0 {
             return Err(crate::error::CapError::EscalationAttempt);
         }
-        // Target Attenuation: إذا كان المانح Wildcard، قيّد الهدف صراحةً
-        // لا يجوز تمرير u64::MAX للعملية المستلمة عبر التفويض
         let derived_target = if self.target == u64::MAX {
-            // Wildcard → قيّد بالهدف المطلوب صراحةً
             explicit_target
         } else {
-            // غير Wildcard → استخدم نفس الهدف الأصلي (لا توسعة)
             self.target
         };
         Ok(Capability {
-            cap_type: self.cap_type,
-            target:   derived_target,
-            rights:   new_rights,
+            cap_type:    self.cap_type,
+            target:      derived_target,
+            rights:      new_rights,
+            badge:       self.badge,
+            parent_node: None,
         })
     }
 }

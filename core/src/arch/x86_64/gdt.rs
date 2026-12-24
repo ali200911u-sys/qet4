@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Qtoom (شركة كتوم) & Ameen (المهندس أمين). All rights reserved.
 // Qet4 Microkernel — View-Only Transparency License.
 
-#![allow(dead_code, unused_imports, unused_variables, unused_mut, unused_unsafe, static_mut_refs, stable_features)]
 /// # جدول الواصفات العام (GDT) + مقطع حالة المهمة (TSS)
 ///
 /// ## لماذا GDT جديد؟
@@ -26,17 +25,15 @@ use core::mem::size_of;
 
 pub const KERNEL_CS: u16 = 0x08;
 pub const KERNEL_DS: u16 = 0x10;
-pub const USER_DS: u16   = 0x18 | 3;  // DPL=3
-pub const USER_CS: u16   = 0x20 | 3;  // DPL=3
 pub const TSS_SEL: u16   = 0x28;
 
 /// مكدس Double Fault منفصل (IST1 — 8KB)
 #[repr(align(16))]
 struct IstStack([u8; 8192]);
 
-static mut DOUBLE_FAULT_STACK: IstStack = IstStack([0; 8192]); // IST1 = #DF
-static mut NMI_STACK:          IstStack = IstStack([0; 8192]); // IST2 = NMI
-static mut MC_STACK:           IstStack = IstStack([0; 8192]); // IST3 = #MC
+static DOUBLE_FAULT_STACK: crate::sync::SyncCell<IstStack> = crate::sync::SyncCell::new(IstStack([0; 8192])); // IST1 = #DF
+static NMI_STACK:          crate::sync::SyncCell<IstStack> = crate::sync::SyncCell::new(IstStack([0; 8192])); // IST2 = NMI
+static MC_STACK:           crate::sync::SyncCell<IstStack> = crate::sync::SyncCell::new(IstStack([0; 8192])); // IST3 = #MC
 
 /// ⑰ مكدسات IST per-AP — P17-fix: كل AP يحصل على مكدسات طوارئ مستقلة
 /// BSP يستخدم DOUBLE_FAULT_STACK / NMI_STACK / MC_STACK أعلاه
@@ -48,16 +45,16 @@ struct ApIstStacks {
     mc_stack:  [u8; 8192], // IST3 = #MC
 }
 
-static mut AP_IST_STACKS: [ApIstStacks; MAX_CPUS] = {
+static AP_IST_STACKS: crate::sync::SyncCell<[ApIstStacks; MAX_CPUS]> = {
     const ZERO_STACKS: ApIstStacks = ApIstStacks {
         df_stack:  [0u8; 8192],
         nmi_stack: [0u8; 8192],
         mc_stack:  [0u8; 8192],
     };
-    [ZERO_STACKS; MAX_CPUS]
+    crate::sync::SyncCell::new([ZERO_STACKS; MAX_CPUS])
 };
 
-/// TSS — يجب أن يكون `static mut` لتحديث rsp0 عند كل context switch
+/// TSS — مكدس الطوارئ وحالات النواة (مُغلَّف بـ SyncCell لتحديث rsp0 بأمان)
 #[repr(C, packed)]
 pub struct Tss {
     _reserved0: u32,
@@ -88,7 +85,7 @@ pub struct Tss {
 }
 
 #[no_mangle]
-pub static mut TSS: Tss = Tss {
+pub static TSS: crate::sync::SyncCell<Tss> = crate::sync::SyncCell::new(Tss {
     _reserved0: 0,
     rsp0_low: 0, rsp0_high: 0,
     rsp1_low: 0, rsp1_high: 0,
@@ -103,7 +100,7 @@ pub static mut TSS: Tss = Tss {
     ist7_low: 0, ist7_high: 0,
     _reserved2: 0, _reserved3: 0,
     iopb_offset: size_of::<Tss>() as u16,
-};
+});
 
 /// ⑥ Per-CPU TSS — كل AP يحصل على TSS مستقل تماماً
 /// MAX_CPUS = 16 (كافي لِ QEMU بـ -smp 16)
@@ -112,7 +109,7 @@ const MAX_CPUS: usize = 16;
 #[repr(C, align(16))]
 struct TssEntry(Tss);
 
-static mut TSS_PER_CPU: [TssEntry; MAX_CPUS] = {
+static TSS_PER_CPU: crate::sync::SyncCell<[TssEntry; MAX_CPUS]> = {
     const ZERO_TSS: TssEntry = TssEntry(Tss {
         _reserved0: 0,
         rsp0_low: 0, rsp0_high: 0,
@@ -129,29 +126,29 @@ static mut TSS_PER_CPU: [TssEntry; MAX_CPUS] = {
         _reserved2: 0, _reserved3: 0,
         iopb_offset: size_of::<Tss>() as u16,
     });
-    [ZERO_TSS; MAX_CPUS]
+    crate::sync::SyncCell::new([ZERO_TSS; MAX_CPUS])
 };
 
-static mut GDT_PER_CPU: [[u64; 7]; MAX_CPUS] = [[0u64; 7]; MAX_CPUS];
+static GDT_PER_CPU: crate::sync::SyncCell<[[u64; 7]; MAX_CPUS]> =
+    crate::sync::SyncCell::new([[0u64; 7]; MAX_CPUS]);
 
 /// تحديث TSS.rsp0 — يُستدعى عند كل context switch
 pub unsafe fn set_tss_rsp0(kernel_stack: u64) {
-    TSS.rsp0_low = kernel_stack as u32;
-    TSS.rsp0_high = (kernel_stack >> 32) as u32;
+    let tss = &mut *TSS.get();
+    tss.rsp0_low = kernel_stack as u32;
+    tss.rsp0_high = (kernel_stack >> 32) as u32;
 }
 
 /// تحديث rsp0 لـ Per-CPU TSS لـ AP محدد
 pub unsafe fn set_ap_tss_rsp0(cpu_id: usize, kernel_stack: u64) {
     if cpu_id < MAX_CPUS {
-        TSS_PER_CPU[cpu_id].0.rsp0_low  = kernel_stack as u32;
-        TSS_PER_CPU[cpu_id].0.rsp0_high = (kernel_stack >> 32) as u32;
+        let tss_per_cpu = &mut *TSS_PER_CPU.get();
+        tss_per_cpu[cpu_id].0.rsp0_low  = kernel_stack as u32;
+        tss_per_cpu[cpu_id].0.rsp0_high = (kernel_stack >> 32) as u32;
     }
 }
 
 // ── GDT ──────────────────────────────────────────────────────────────
-
-#[repr(C, packed)]
-struct GdtEntry(u64);
 
 #[repr(C, packed)]
 struct GdtPointer {
@@ -160,30 +157,31 @@ struct GdtPointer {
 }
 
 /// 7 إدخالات: Null + KCode + KData + UData + UCode + TSS(2 entries)
-static mut GDT: [u64; 7] = [0; 7];
+static GDT: crate::sync::SyncCell<[u64; 7]> = crate::sync::SyncCell::new([0; 7]);
 
 pub unsafe fn init(kernel_stack: u64) {
-    // إعداد TSS — IST stacks (addr_of! لتجنب shared ref إلى static mut)
-    let df_top  = core::ptr::addr_of!(DOUBLE_FAULT_STACK.0).cast::<u8>().add(8192) as u64;
-    let nmi_top = core::ptr::addr_of!(NMI_STACK.0).cast::<u8>().add(8192)          as u64;
-    let mc_top  = core::ptr::addr_of!(MC_STACK.0).cast::<u8>().add(8192)           as u64;
-    TSS.ist1_low  = df_top  as u32;
-    TSS.ist1_high = (df_top  >> 32) as u32;  // IST1 = #DF
-    TSS.ist2_low  = nmi_top as u32;
-    TSS.ist2_high = (nmi_top >> 32) as u32;  // IST2 = NMI
-    TSS.ist3_low  = mc_top  as u32;
-    TSS.ist3_high = (mc_top  >> 32) as u32;  // IST3 = #MC
+    let df_top  = (*DOUBLE_FAULT_STACK.get()).0.as_ptr().add(8192) as u64;
+    let nmi_top = (*NMI_STACK.get()).0.as_ptr().add(8192)          as u64;
+    let mc_top  = (*MC_STACK.get()).0.as_ptr().add(8192)           as u64;
+    let tss = &mut *TSS.get();
+    tss.ist1_low  = df_top  as u32;
+    tss.ist1_high = (df_top  >> 32) as u32;  // IST1 = #DF
+    tss.ist2_low  = nmi_top as u32;
+    tss.ist2_high = (nmi_top >> 32) as u32;  // IST2 = NMI
+    tss.ist3_low  = mc_top  as u32;
+    tss.ist3_high = (mc_top  >> 32) as u32;  // IST3 = #MC
     set_tss_rsp0(kernel_stack);
 
-    let tss_addr = core::ptr::addr_of!(TSS) as u64;
+    let tss_addr = TSS.get() as *const Tss as u64;
     let tss_size = (size_of::<Tss>() - 1) as u64;
 
     // بناء GDT
-    GDT[0] = 0;                                           // Null
-    GDT[1] = 0x00AF_9A00_0000_FFFF;  // Kernel Code: L=1, D=0, P=1, DPL=0, Type=Execute/Read
-    GDT[2] = 0x00CF_9200_0000_FFFF;  // Kernel Data: P=1, DPL=0, Type=Read/Write
-    GDT[3] = 0x00CF_F200_0000_FFFF;  // User Data:   P=1, DPL=3, Type=Read/Write
-    GDT[4] = 0x00AF_FA00_0000_FFFF;  // User Code:   L=1, D=0, P=1, DPL=3, Type=Execute/Read
+    let gdt = &mut *GDT.get();
+    gdt[0] = 0;                                           // Null
+    gdt[1] = 0x00AF_9A00_0000_FFFF;  // Kernel Code: L=1, D=0, P=1, DPL=0, Type=Execute/Read
+    gdt[2] = 0x00CF_9200_0000_FFFF;  // Kernel Data: P=1, DPL=0, Type=Read/Write
+    gdt[3] = 0x00CF_F200_0000_FFFF;  // User Data:   P=1, DPL=3, Type=Read/Write
+    gdt[4] = 0x00AF_FA00_0000_FFFF;  // User Code:   L=1, D=0, P=1, DPL=3, Type=Execute/Read
 
     // TSS descriptor (128-bit = إدخالين)
     let tss_low: u64 =
@@ -195,13 +193,13 @@ pub unsafe fn init(kernel_stack: u64) {
         | (((tss_addr >> 24) & 0xFF) << 56);      // Base 31:24
     let tss_high: u64 = tss_addr >> 32;            // Base 63:32
 
-    GDT[5] = tss_low;
-    GDT[6] = tss_high;
+    gdt[5] = tss_low;
+    gdt[6] = tss_high;
 
     // تحميل GDT
     let gdt_ptr = GdtPointer {
-        limit: (GDT.len() * 8 - 1) as u16,
-        base: core::ptr::addr_of!(GDT).cast::<u64>() as u64,
+        limit: (gdt.len() * 8 - 1) as u16,
+        base: gdt.as_ptr() as u64,
     };
 
     core::arch::asm!(
@@ -251,32 +249,32 @@ pub unsafe fn init(kernel_stack: u64) {
 pub unsafe fn init_ap(cpu_id: usize, kernel_stack: u64) {
     if cpu_id >= MAX_CPUS { return; }
 
+    let tss_per_cpu = &mut *TSS_PER_CPU.get();
+    let ap_ist = &*AP_IST_STACKS.get();
+
     // تحديث rsp0 لـ AP TSS
-    TSS_PER_CPU[cpu_id].0.rsp0_low  = kernel_stack as u32;
-    TSS_PER_CPU[cpu_id].0.rsp0_high = (kernel_stack >> 32) as u32;
-    TSS_PER_CPU[cpu_id].0.iopb_offset = size_of::<Tss>() as u16;
+    tss_per_cpu[cpu_id].0.rsp0_low  = kernel_stack as u32;
+    tss_per_cpu[cpu_id].0.rsp0_high = (kernel_stack >> 32) as u32;
+    tss_per_cpu[cpu_id].0.iopb_offset = size_of::<Tss>() as u16;
 
     // ⑰ P17-fix: تهيئة مكدسات IST الخاصة بكل AP — تُمنع Triple Fault عند Double Fault
     // كل AP له مكدس DF/NMI/MC منفصل في AP_IST_STACKS[cpu_id]
     // الحساب: أعلى المكدس (stack grows downward) = base + 8192
-    let df_top  = core::ptr::addr_of!(AP_IST_STACKS[cpu_id].df_stack)
-        .cast::<u8>().add(8192) as u64;
-    let nmi_top = core::ptr::addr_of!(AP_IST_STACKS[cpu_id].nmi_stack)
-        .cast::<u8>().add(8192) as u64;
-    let mc_top  = core::ptr::addr_of!(AP_IST_STACKS[cpu_id].mc_stack)
-        .cast::<u8>().add(8192) as u64;
-    TSS_PER_CPU[cpu_id].0.ist1_low  = df_top  as u32;
-    TSS_PER_CPU[cpu_id].0.ist1_high = (df_top  >> 32) as u32; // IST1 = #DF
-    TSS_PER_CPU[cpu_id].0.ist2_low  = nmi_top as u32;
-    TSS_PER_CPU[cpu_id].0.ist2_high = (nmi_top >> 32) as u32; // IST2 = NMI
-    TSS_PER_CPU[cpu_id].0.ist3_low  = mc_top  as u32;
-    TSS_PER_CPU[cpu_id].0.ist3_high = (mc_top  >> 32) as u32; // IST3 = #MC
+    let df_top  = ap_ist[cpu_id].df_stack.as_ptr().add(8192) as u64;
+    let nmi_top = ap_ist[cpu_id].nmi_stack.as_ptr().add(8192) as u64;
+    let mc_top  = ap_ist[cpu_id].mc_stack.as_ptr().add(8192) as u64;
+    tss_per_cpu[cpu_id].0.ist1_low  = df_top  as u32;
+    tss_per_cpu[cpu_id].0.ist1_high = (df_top  >> 32) as u32; // IST1 = #DF
+    tss_per_cpu[cpu_id].0.ist2_low  = nmi_top as u32;
+    tss_per_cpu[cpu_id].0.ist2_high = (nmi_top >> 32) as u32; // IST2 = NMI
+    tss_per_cpu[cpu_id].0.ist3_low  = mc_top  as u32;
+    tss_per_cpu[cpu_id].0.ist3_high = (mc_top  >> 32) as u32; // IST3 = #MC
 
-    let tss_addr = &TSS_PER_CPU[cpu_id].0 as *const Tss as u64;
+    let tss_addr = &tss_per_cpu[cpu_id].0 as *const Tss as u64;
     let tss_size = (size_of::<Tss>() - 1) as u64;
 
     // بناء GDT خاص بـ AP
-    let gdt = &mut GDT_PER_CPU[cpu_id];
+    let gdt = &mut (*GDT_PER_CPU.get())[cpu_id];
     gdt[0] = 0;
     gdt[1] = 0x00AF_9A00_0000_FFFF;
     gdt[2] = 0x00CF_9200_0000_FFFF;

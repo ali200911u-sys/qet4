@@ -14,5 +14,14 @@ TAMRA_OS_MINISTERIAL_PROPOSAL.pdf
 tamra_os_proposal.html
 website/dist/
 website/__pycache__/
-*.pyc
 website.zip
+website-full.zip
+.env
+website/.env
+.wrangler/
+
+# Local/sensitive artifacts excluded from repository
+.state
+backup_imei/
+bootloader/target_abi/
+the war of sticks/

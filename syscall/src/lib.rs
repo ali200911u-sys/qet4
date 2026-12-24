@@ -27,7 +27,7 @@ pub use sanitize::{check_user_ptr, sanitize_user_ptr, SanitizeResult, KERNEL_SPA
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qet4_cap::{CSpace, Capability, CapType, CAP_READ, CAP_WRITE, CAP_GRANT};
+    use qet4_cap::{CSpace, Capability, CapType, CAP_READ, CAP_WRITE};
 
     // ── أدوات مساعدة ────────────────────────────────────────────────
 

@@ -2,32 +2,52 @@
 // Copyright (c) 2026 Qtoom (شركة كتوم) & Ameen (المهندس أمين). All rights reserved.
 // Qet4 Microkernel — View-Only Transparency License.
 
-//! VMA — Virtual Memory Areas لتطبيقات المستخدم (⑮)
+//! VMA — إدارة مناطق الذاكرة الافتراضية لتطبيقات المستخدم (`Vec<VmaRegion>`)
 //!
-//! كل عملية تملك مصفوفة ثابتة [Option<VmaRegion>; 32] — Zero Kernel Heap.
-//! الملف يُوفّر: البحث عن عنوان حر، الإدراج، الحذف.
+//! يدعم فضاء مستخدم كامل حتى `128 GB` (`USER_SPACE_END`) مع:
+//! - الدمج ثلاثي الاتجاه (`vma_insert`)
+//! - التفكيك والقص الكامل (`vma_remove`)
+//! - تعديل الصلاحيات وتجزئة المناطق (`vma_protect` لنداء `SYS_MPROTECT`)
+//! - البحث عن عنوان حر بدون مصفوفات مكدس كبيرة (`O(1)` stack)
 
-use crate::mm::layout::{USER_HEAP_BASE, USER_STACK_BASE};
+extern crate alloc;
+use alloc::vec::Vec;
+
+use crate::mm::layout::{
+    USER_HEAP_BASE, USER_STACK_BASE, USER_EXT_BASE, USER_SPACE_END, is_valid_user_vma_range,
+};
 use crate::mm::PAGE_SIZE;
 
 /// أعلام حماية الصفحة (PROT_*)
 pub const PROT_READ:  u8 = 0b001;
 pub const PROT_WRITE: u8 = 0b010;
 pub const PROT_EXEC:  u8 = 0b100;
-/// P149-fix: راية DMA-Pinned — تمنع sys_munmap من تحرير إطارات DMA النشطة
-/// يجب استخدام sys_dma_free (مستقبلاً) لتحريرها بشكل صريح بعد إيقاف العتاد.
-/// أي VMA بهذه الراية تُرفض من vma_remove وترجع 0 (EINVAL في munmap).
+/// قناع أذونات الوصول الفعلي
+pub const PROT_ACCESS_MASK: u8 = PROT_READ | PROT_WRITE | PROT_EXEC;
+
+/// راية DMA-Pinned — تمنع `sys_munmap` من تحرير إطارات DMA النشطة
 pub const PROT_DMA_PINNED: u8 = 0b1000;
+/// منطقة إطارات initramfs مملوكة للبوتلودر (لا تُحرَّر عبر PMM عند الخروج)
+pub const PROT_INITRD:     u8 = 0b1_0000;
+/// حجز كسول (Demand Paging) — تُخصص الإطارات عند أول لمسة
+pub const PROT_LAZY:       u8 = 0b10_0000;
+/// منطقة ذاكرة مشتركة (SHM) — تُدار عبر `SYS_SHM_UNMAP` و`reap_aspace_shm` فقط
+pub const PROT_SHM:        u8 = 0b100_0000;
+/// منطقة مربوطة صراحة بإطارات `Untyped` (`SYS_ASPACE_MAP`) — لا تُحرّر عبر `Buddy`
+pub const PROT_UNTYPED:    u8 = 0b1000_0000;
+
+/// أقنعة الحماية التي تمنع الدمج أو الحذف عبر `sys_munmap`
+const PROT_SPECIAL_MASK: u8 = PROT_DMA_PINNED | PROT_INITRD | PROT_SHM | PROT_UNTYPED;
+
+/// الحد الأقصى لمناطق VMA لكل مجموعة عناوين عملية
+pub const MAX_VMAS: usize = 1024;
 
 /// منطقة ذاكرة افتراضية واحدة لعملية مستخدم
 #[derive(Clone, Copy)]
 pub struct VmaRegion {
-    /// عنوان البداية (محاذٍ لـ PAGE_SIZE)
-    pub virt_start:  u64,
-    /// عدد الصفحات
-    pub page_count:  usize,
-    /// أعلام الحماية (PROT_*)
-    pub prot:        u8,
+    pub virt_start: u64,
+    pub page_count: usize,
+    pub prot:       u8,
 }
 
 impl VmaRegion {
@@ -37,118 +57,325 @@ impl VmaRegion {
     }
 }
 
-/// أقصى عدد VMAs لكل عملية
-pub const MAX_VMAS: usize = 32;
+/// جدول مناطق VMA الديناميكي الخاص بمجموعة عناوين واحدة
+pub struct VmaTable(pub Vec<VmaRegion>);
 
-/// يبحث عن عنوان افتراضي حر يسع `pages` صفحات.
-/// يبدأ من USER_HEAP_BASE ويتخطى VMAs الموجودة.
-/// يُعيد None إذا لا مساحة كافية.
-pub fn find_free_virt(vmas: &[Option<VmaRegion>; MAX_VMAS], pages: usize) -> Option<u64> {
-    let size = (pages * PAGE_SIZE) as u64;
-    let mut candidate = USER_HEAP_BASE;
-
-    // نجمع VMAs الموجودة ونرتّبها حسب البداية
-    let mut sorted: [Option<(u64, u64)>; MAX_VMAS] = [None; MAX_VMAS];
-    let mut count = 0usize;
-    for v in vmas.iter() {
-        if let Some(r) = v {
-            sorted[count] = Some((r.virt_start, r.end()));
-            count += 1;
-        }
-    }
-    // ترتيب فقاعي بسيط (32 عنصر فقط)
-    for i in 0..count {
-        for j in i+1..count {
-            if let (Some(a), Some(b)) = (sorted[i], sorted[j]) {
-                if a.0 > b.0 { sorted.swap(i, j); }
-            }
-        }
+impl VmaTable {
+    pub const fn new() -> Self {
+        Self(Vec::new())
     }
 
-    // البحث في الفجوات
-    for i in 0..count {
-        if let Some((start, end)) = sorted[i] {
-            if candidate + size <= start {
-                return Some(candidate); // فجوة كافية قبل هذه الـ VMA
-            }
-            if end > candidate { candidate = end; }
-        }
-    }
-
-    // تحقق من الفجوة بعد آخر VMA
-    if candidate + size <= USER_STACK_BASE {
-        Some(candidate)
-    } else {
-        None // لا مساحة
+    pub fn clear(&mut self) {
+        self.0.clear();
     }
 }
 
-/// يتحقق أن [addr, addr+size) داخل [USER_HEAP_BASE, USER_STACK_BASE) ولا يتداخل مع VMA موجودة.
-pub fn check_hint(
-    vmas: &[Option<VmaRegion>; MAX_VMAS],
-    addr: u64,
+/// يبحث عن عنوان افتراضي حر يسع `pages` صفحات بدءاً من `USER_HEAP_BASE` عبر كامل `128 GB`.
+pub fn find_free_virt(vmas: &VmaTable, pages: usize) -> Option<u64> {
+    find_free_virt_from(vmas, USER_HEAP_BASE, pages)
+}
+
+/// يبحث عن عنوان افتراضي حر يسع `pages` صفحات بدءاً من `min_addr` بتجاوز نافذة المكدسات والفجوة 3..4GB.
+pub fn find_free_virt_from(
+    vmas: &VmaTable,
+    min_addr: u64,
     pages: usize,
-) -> bool {
-    // P111-fix: checked_add لمنع Integer Overflow Wrap-around عند العناوين العليا.
-    // مهاجم يمرر addr=0xFFFF_FFFF_FFFF_0000 + pages=17 → بدون checked_add يلتف إلى 0x1000
-    // ويتجاوز فحوصات الحدود ويصل لـ PML4[511] (kernel higher half).
-    let size = (pages * PAGE_SIZE) as u64;
+) -> Option<u64> {
+    if pages == 0 {
+        return None;
+    }
+    let size = (pages as u64).checked_mul(PAGE_SIZE as u64)?;
+    let mut candidate = min_addr.max(USER_HEAP_BASE);
+    if (candidate & 0xFFF) != 0 {
+        candidate = (candidate + 0xFFF) & !0xFFF;
+    }
+
+    loop {
+        if candidate < USER_STACK_BASE && candidate.saturating_add(size) > USER_STACK_BASE {
+            candidate = USER_EXT_BASE;
+        } else if candidate >= USER_STACK_BASE && candidate < USER_EXT_BASE {
+            candidate = USER_EXT_BASE;
+        }
+
+        let cand_end = candidate.checked_add(size)?;
+        if cand_end > USER_SPACE_END {
+            return None;
+        }
+
+        let mut bumped = false;
+        for r in vmas.0.iter() {
+            if !(cand_end <= r.virt_start || candidate >= r.end()) {
+                candidate = r.end();
+                bumped = true;
+                break;
+            }
+        }
+        if !bumped {
+            return Some(candidate);
+        }
+    }
+}
+
+/// يتحقق أن `[addr, addr + pages*4KB)` يقع داخل نطاق VMA قانوني ولا يتداخل مع أي منطقة قائمة.
+pub fn check_hint(vmas: &VmaTable, addr: u64, pages: usize) -> bool {
+    if pages == 0 {
+        return false;
+    }
+    let size = match (pages as u64).checked_mul(PAGE_SIZE as u64) {
+        Some(s) => s,
+        None    => return false,
+    };
     let end = match addr.checked_add(size) {
         Some(e) => e,
-        None    => return false, // overflow → رفض فوري
+        None    => return false,
     };
-    if addr < USER_HEAP_BASE || end > USER_STACK_BASE { return false; }
-    for v in vmas.iter() {
-        if let Some(r) = v {
-            // تداخل: not (end <= r.start || addr >= r.end)
-            if !(end <= r.virt_start || addr >= r.end()) {
-                return false;
-            }
+    if !is_valid_user_vma_range(addr, end) {
+        return false;
+    }
+    for r in vmas.0.iter() {
+        if !(end <= r.virt_start || addr >= r.end()) {
+            return false;
         }
     }
     true
 }
 
-/// يُدرج VmaRegion في أول slot فارغ.
-/// يُعيد false إذا المصفوفة ممتلئة.
-pub fn vma_insert(vmas: &mut [Option<VmaRegion>; MAX_VMAS], region: VmaRegion) -> bool {
-    for slot in vmas.iter_mut() {
-        if slot.is_none() {
-            *slot = Some(region);
+/// البحث عن VMA تحتوي العنوان الافتراضي `addr`
+pub fn vma_find_containing(vmas: &VmaTable, addr: u64) -> Option<VmaRegion> {
+    for r in vmas.0.iter() {
+        if addr >= r.virt_start && addr < r.end() {
+            return Some(*r);
+        }
+    }
+    None
+}
+
+/// يُدرج `VmaRegion` مع دمج المناطق المتجاورة ذات نفس الصلاحيات (Coalescing)
+pub fn vma_insert(vmas: &mut VmaTable, region: VmaRegion) -> bool {
+    if region.page_count == 0 {
+        return false;
+    }
+
+    if region.prot & PROT_SPECIAL_MASK == 0 {
+        let mut merged_idx: Option<usize> = None;
+        for (i, r) in vmas.0.iter_mut().enumerate() {
+            if r.prot == region.prot {
+                if r.end() == region.virt_start {
+                    r.page_count += region.page_count;
+                    merged_idx = Some(i);
+                    break;
+                }
+                if region.end() == r.virt_start {
+                    r.virt_start = region.virt_start;
+                    r.page_count += region.page_count;
+                    merged_idx = Some(i);
+                    break;
+                }
+            }
+        }
+        if let Some(idx) = merged_idx {
+            let cur = vmas.0[idx];
+            let mut absorb_idx: Option<usize> = None;
+            for (j, o) in vmas.0.iter().enumerate() {
+                if j != idx && o.prot == cur.prot && (cur.end() == o.virt_start || o.end() == cur.virt_start) {
+                    absorb_idx = Some(j);
+                    break;
+                }
+            }
+            if let Some(j) = absorb_idx {
+                let o = vmas.0[j];
+                vmas.0[idx].virt_start = cur.virt_start.min(o.virt_start);
+                vmas.0[idx].page_count += o.page_count;
+                vmas.0.swap_remove(j);
+            }
             return true;
         }
     }
-    false
+
+    if vmas.0.len() >= MAX_VMAS || vmas.0.try_reserve(1).is_err() {
+        return false;
+    }
+    vmas.0.push(region);
+    true
 }
 
-/// يُزيل VMA بالعنوان المحدد (Whole أو Tail unmap).
-/// يُعيد عدد الصفحات المُحرَّرة أو 0 عند الفشل.
-/// P149-fix: رفض إزالة VMAs ذات راية PROT_DMA_PINNED — محمية من sys_munmap العشوائي.
-/// يمنع Hardware DMA Use-After-Free: متحكم العتاد قد يكتب في إطارات محررة بالـ PMM.
-pub fn vma_remove(
-    vmas: &mut [Option<VmaRegion>; MAX_VMAS],
-    addr: u64,
-    pages: usize,
-) -> usize {
-    for slot in vmas.iter_mut() {
-        if let Some(r) = slot {
-            // Whole unmap
-            if r.virt_start == addr && r.page_count == pages {
-                // P149-fix: منع تحرير DMA-Pinned VMAs عبر sys_munmap العادي
-                if r.prot & PROT_DMA_PINNED != 0 { return 0; } // EINVAL — استخدم sys_dma_free
-                let freed = r.page_count;
-                *slot = None;
-                return freed;
+/// يُزيل نطاقاً افتراضياً كاملاً أو جزئياً عبر منطقة أو عدة مناطق `VMA` متجاورة أو مجزأة.
+/// يرفض (يُعيد `0`) إذا تداخل النطاق مع أي منطقة محمية (`DMA_PINNED`/`INITRD`/`SHM`/`UNTYPED`).
+/// يُعيد عدد الصفحات المُحرَّرة أو 0 عند الفشل أو عدم وجود تداخل.
+pub fn vma_remove(vmas: &mut VmaTable, addr: u64, pages: usize) -> usize {
+    if pages == 0 || (addr & 0xFFF) != 0 {
+        return 0;
+    }
+    let rem_size = match (pages as u64).checked_mul(PAGE_SIZE as u64) {
+        Some(s) => s,
+        None    => return 0,
+    };
+    let rem_end = match addr.checked_add(rem_size) {
+        Some(e) => e,
+        None    => return 0,
+    };
+
+    let mut needs_split = false;
+    let mut any_overlap = false;
+    for r in vmas.0.iter() {
+        let r_end = r.end();
+        if r.virt_start < rem_end && r_end > addr {
+            if r.prot & PROT_SPECIAL_MASK != 0 {
+                return 0;
             }
-            // Tail unmap: نُقصّر الـ VMA من الطرف الأمامي
-            if addr == r.virt_start && pages < r.page_count {
-                if r.prot & PROT_DMA_PINNED != 0 { return 0; } // EINVAL
-                let freed = pages;
-                r.virt_start += (pages * PAGE_SIZE) as u64;
-                r.page_count -= pages;
-                return freed;
+            any_overlap = true;
+            if addr > r.virt_start && rem_end < r_end {
+                needs_split = true;
             }
         }
     }
-    0 // Partial/Split unmap → يُعيد 0 (EINVAL في syscall)
+    if !any_overlap {
+        return 0;
+    }
+    if needs_split && (vmas.0.len() >= MAX_VMAS || vmas.0.try_reserve(1).is_err()) {
+        return 0;
+    }
+
+    let mut removed_pages = 0usize;
+    let mut i = 0usize;
+    while i < vmas.0.len() {
+        let r = vmas.0[i];
+        let r_end = r.end();
+        if r.virt_start >= rem_end || r_end <= addr {
+            i += 1;
+            continue;
+        }
+
+        let ov_start = r.virt_start.max(addr);
+        let ov_end = r_end.min(rem_end);
+        removed_pages += ((ov_end - ov_start) / PAGE_SIZE as u64) as usize;
+
+        if r.virt_start >= addr && r_end <= rem_end {
+            vmas.0.swap_remove(i);
+            continue;
+        } else if r.virt_start < addr && r_end > rem_end {
+            let left_pages = ((addr - r.virt_start) / PAGE_SIZE as u64) as usize;
+            let right_pages = ((r_end - rem_end) / PAGE_SIZE as u64) as usize;
+            vmas.0[i].page_count = left_pages;
+            vmas.0.push(VmaRegion {
+                virt_start: rem_end,
+                page_count: right_pages,
+                prot: r.prot,
+            });
+        } else if r.virt_start < addr {
+            vmas.0[i].page_count = ((addr - r.virt_start) / PAGE_SIZE as u64) as usize;
+        } else {
+            vmas.0[i].virt_start = rem_end;
+            vmas.0[i].page_count = ((r_end - rem_end) / PAGE_SIZE as u64) as usize;
+        }
+        i += 1;
+    }
+
+    removed_pages
+}
+
+/// تحديث صلاحيات الوصول (`PROT_NONE`/`R`/`W`/`X`) لنطاق صفحات (يدعم المناطق المجزأة/المتجاورة).
+/// يحفظ علامات `PROT_LAZY | PROT_UNTYPED` ويرفض الفجوات ومناطق `INITRD`/`DMA_PINNED`/`SHM`.
+pub fn vma_protect(vmas: &mut VmaTable, addr: u64, pages: usize, new_access: u8) -> bool {
+    if pages == 0 || (addr & 0xFFF) != 0 {
+        return false;
+    }
+    let size = match (pages as u64).checked_mul(PAGE_SIZE as u64) {
+        Some(s) => s,
+        None    => return false,
+    };
+    let end = match addr.checked_add(size) {
+        Some(e) => e,
+        None    => return false,
+    };
+
+    let mut cursor = addr;
+    let mut extra_needed = 0usize;
+    while cursor < end {
+        let mut step_end = None;
+        for r in vmas.0.iter() {
+            let r_end = r.end();
+            if cursor >= r.virt_start && cursor < r_end {
+                if r.prot & (PROT_DMA_PINNED | PROT_INITRD | PROT_SHM) != 0 {
+                    return false;
+                }
+                let updated_prot = (new_access & PROT_ACCESS_MASK) | (r.prot & (PROT_LAZY | PROT_UNTYPED));
+                if updated_prot != r.prot {
+                    extra_needed += usize::from(r.virt_start < addr) + usize::from(r_end > end);
+                }
+                step_end = Some(r_end);
+                break;
+            }
+        }
+        match step_end {
+            Some(next) if next > cursor => cursor = next,
+            _ => return false,
+        }
+    }
+
+    if vmas.0.len() + extra_needed > MAX_VMAS || vmas.0.try_reserve(extra_needed).is_err() {
+        return false;
+    }
+
+    let orig_len = vmas.0.len();
+    for i in 0..orig_len {
+        let r = vmas.0[i];
+        let r_end = r.end();
+        if r.virt_start >= end || r_end <= addr {
+            continue;
+        }
+        let updated_prot = (new_access & PROT_ACCESS_MASK) | (r.prot & (PROT_LAZY | PROT_UNTYPED));
+        if updated_prot == r.prot {
+            continue;
+        }
+
+        let ov_start = r.virt_start.max(addr);
+        let ov_end = r_end.min(end);
+        let ov_pages = ((ov_end - ov_start) / PAGE_SIZE as u64) as usize;
+        let left_pages = ((ov_start - r.virt_start) / PAGE_SIZE as u64) as usize;
+        let right_pages = ((r_end - ov_end) / PAGE_SIZE as u64) as usize;
+
+        if left_pages == 0 && right_pages == 0 {
+            vmas.0[i].prot = updated_prot;
+        } else if left_pages == 0 {
+            vmas.0[i] = VmaRegion { virt_start: ov_start, page_count: ov_pages, prot: updated_prot };
+            vmas.0.push(VmaRegion { virt_start: ov_end, page_count: right_pages, prot: r.prot });
+        } else if right_pages == 0 {
+            vmas.0[i].page_count = left_pages;
+            vmas.0.push(VmaRegion { virt_start: ov_start, page_count: ov_pages, prot: updated_prot });
+        } else {
+            vmas.0[i].page_count = left_pages;
+            vmas.0.push(VmaRegion { virt_start: ov_start, page_count: ov_pages, prot: updated_prot });
+            vmas.0.push(VmaRegion { virt_start: ov_end, page_count: right_pages, prot: r.prot });
+        }
+    }
+    true
+}
+
+fn vma_remove_flagged(vmas: &mut VmaTable, addr: u64, pages: usize, flag: u8) -> bool {
+    if let Some(i) = vmas
+        .0
+        .iter()
+        .position(|r| (r.prot & flag != 0) && r.virt_start == addr && r.page_count == pages)
+    {
+        vmas.0.swap_remove(i);
+        true
+    } else {
+        false
+    }
+}
+
+/// إزالة منطقة `PROT_DMA_PINNED` كاملة عند استدعاء `SYS_DMA_FREE`
+pub fn vma_remove_dma_pinned(vmas: &mut VmaTable, addr: u64, pages: usize) -> bool {
+    vma_remove_flagged(vmas, addr, pages, PROT_DMA_PINNED)
+}
+
+/// إزالة منطقة `PROT_SHM` عند استدعاء `SYS_SHM_UNMAP`
+pub fn vma_remove_shm(vmas: &mut VmaTable, addr: u64, pages: usize) -> bool {
+    vma_remove_flagged(vmas, addr, pages, PROT_SHM)
+}
+
+/// إزالة صفحة `PROT_UNTYPED` (منطقة مربوطة عبر `SYS_ASPACE_MAP`) دون تحرير الإطار في PMM
+pub fn vma_remove_untyped(vmas: &mut VmaTable, addr: u64, pages: usize) -> bool {
+    vma_remove_flagged(vmas, addr, pages, PROT_UNTYPED)
 }

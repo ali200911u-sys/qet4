@@ -139,15 +139,16 @@ fn verify_mmap_classification_complete() {
     let efi_type: u32 = kani::any();
     kani::assume(efi_type <= 16);  // EFI spec يعرّف 0..14 + vendor types
 
-    // دالة التصنيف (مطابقة لما في mmap.rs) — u8 بدل &str
+    // دالة التصنيف (مطابقة لما في mmap.rs بعد إصلاح Issue-2) — u8 بدل &str
+    // [Issue-2 Fix]: EFI_LOADER_CODE/DATA (1,2) → Reserved (ليس Free)
+    // [Issue-2 Fix]: EFI_UNUSABLE_MEMORY (8) → Reserved
+    // [Issue-2 Fix]: EFI_ACPI_RECLAIM_MEMORY = 9 (وليس 8)
     let memory_kind: u8 = match efi_type {
-        1  => KIND_FREE,      // EfiLoaderCode
-        2  => KIND_FREE,      // EfiLoaderData
         3  => KIND_FREE,      // EfiBootServicesCode
         4  => KIND_FREE,      // EfiBootServicesData
         7  => KIND_FREE,      // EfiConventionalMemory
-        8  => KIND_ACPI,      // EfiACPIReclaimMemory
-        _  => KIND_RESERVED,  // كل ما عداه محجوز
+        9  => KIND_ACPI,      // EfiACPIReclaimMemory = 9 (ليس 8)
+        _  => KIND_RESERVED,  // يشمل: 1 (LoaderCode), 2 (LoaderData), 8 (Unusable)
     };
 
     // ===== الإثبات: كل نوع EFI يحصل على تصنيف (لا panic، لا None) =====

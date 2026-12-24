@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Qtoom (شركة كتوم) & Ameen (المهندس أمين). All rights reserved.
 // Qet4 Microkernel — View-Only Transparency License.
 
-#![allow(dead_code, unused_imports, unused_variables, unused_mut, unused_unsafe)]
 //! SMP — تشغيل Application Processors (⑯)
 //!
 //! ## تسلسل الإقلاع لكل AP:
@@ -19,9 +18,9 @@
 //!   0x9008        → AP_STACK_TOP (مؤشر المكدس للـ AP الأول)
 //!   0x9010        → AP_READY_FLAG (flag يضعه AP بعد انتهاء التهيئة)
 
-use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use super::acpi::{parse_madt, MadtInfo, MAX_CPUS};
-use super::apic;
+use core::sync::atomic::{AtomicUsize, Ordering};
+use crate::platform::pc::acpi::{parse_madt, MAX_CPUS};
+use crate::platform::pc::{apic, time};
 
 // ── ثوابت عناوين Trampoline ────────────────────────────────────────────
 
@@ -29,6 +28,7 @@ pub const TRAMPOLINE_PHYS:    u64 = 0x8000;
 const AP_CR3_ADDR:     u64 = 0x9000; // BSP يكتب CR3 هنا
 const AP_STACK_PTR:    u64 = 0x9008; // BSP يكتب RSP هنا (legacy — يُستخدم فقط كـ fallback)
 const AP_READY_FLAG:   u64 = 0x9010; // AP يكتب 1 هنا بعد الجهوز
+const AP_ENTRY_PTR:    u64 = 0x9018; // عنوان ap_rust_entry (64-bit PIC-safe للـ Virtual KASLR)
 const AP_GDTR_PTR:     u64 = 0x9020; // GDTR pointer (6 bytes)
 const AP_GDT_BASE:     u64 = 0x9028; // GDT descriptors (32 bytes)
 /// P138-fix: جدول مكدسات مفهرس بـ APIC ID — يمنع تضارب المكدسات عند Timeout
@@ -43,21 +43,22 @@ static AP_COUNT: AtomicUsize = AtomicUsize::new(0);
 /// عدد APs الجاهزة (وصلوا لـ ap_rust_entry)
 static AP_ONLINE: AtomicUsize = AtomicUsize::new(0);
 
+use core::sync::atomic::AtomicU8;
+
 /// APICIDs المكتشفة — BSP دائماً [0]
-static mut AP_APIC_IDS: [u8; MAX_CPUS] = [0; MAX_CPUS];
+static AP_APIC_IDS: [AtomicU8; MAX_CPUS] = [const { AtomicU8::new(0) }; MAX_CPUS];
 static AP_APIC_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 // P51-fix: جدول تعيين APIC-ID → logical CPU index (1..MAX_CPUS).
 // BSP دائماً logical_id = 0.
 // SENTINEL=0xFF يعني "غير مُعيَّن".
 const APIC_ID_SENTINEL: u8 = 0xFF;
-static mut APIC_TO_LOGICAL: [u8; 256] = [APIC_ID_SENTINEL; 256];
+static APIC_TO_LOGICAL: [AtomicU8; 256] = [const { AtomicU8::new(APIC_ID_SENTINEL) }; 256];
 
 /// احصل على logical CPU id من APIC hardware ID.
 /// يُعيد 0 (BSP) إن لم يُعثر على تعيين (fallback آمن).
 pub fn apic_id_to_logical(apic_id: u8) -> usize {
-    // Safety: يُقرأ فقط بعد init_smp الذي يملأ الجدول — لا كتابة متزامنة
-    let v = unsafe { APIC_TO_LOGICAL[apic_id as usize] };
+    let v = APIC_TO_LOGICAL[apic_id as usize].load(Ordering::Acquire);
     if v == APIC_ID_SENTINEL { 0 } else { v as usize }
 }
 
@@ -103,14 +104,14 @@ core::arch::global_asm!(
     ".byte 0x0F, 0x22, 0xD8",             // mov cr3, eax
     ".byte 0xB9, 0x80, 0x00, 0x00, 0xC0", // mov ecx, 0xC0000080 (EFER)
     ".byte 0x0F, 0x32",                   // rdmsr
-    ".byte 0x0F, 0xBA, 0xE8, 0x08",       // bts eax, 8 (EFER.LME = 1)
+    ".byte 0x0B, 0x05, 0x88, 0x90, 0x00, 0x00", // or eax, [0x9088] (LME + NXE إن دعمها BSP)
     ".byte 0x0F, 0x30",                   // wrmsr
     ".byte 0x0F, 0x20, 0xC0",             // mov eax, cr0
     ".byte 0x0F, 0xBA, 0xE8, 0x1F",       // bts eax, 31 (CR0.PG = 1)
     ".byte 0x0F, 0x22, 0xC0",             // mov cr0, eax
     ".byte 0xEA, 0x60, 0x80, 0x00, 0x00, 0x18, 0x00", // jmp 0x18:0x00008060
-    // 56 بايت -> 8 بايت حشو للوصول لـ 0x8060
-    ".byte 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90",
+    // 58 بايت -> 6 بايت حشو للوصول لـ 0x8060 بدقة
+    ".byte 0x90, 0x90, 0x90, 0x90, 0x90, 0x90",
 
     ".code64",
     "trampoline64:",
@@ -123,7 +124,7 @@ core::arch::global_asm!(
     "and eax, 0xFF",                   // mask آمن
     "lea rcx, [rax * 8 + 0x9050]",     // AP_STACK_TABLE + apic_id * 8
     "mov rsp, [rcx]",                  // RSP الخاص بهذا AP تحديداً
-    "mov rax, offset ap_rust_entry",
+    "mov rax, qword ptr [0x9018]",     // AP_ENTRY_PTR = عنوان ap_rust_entry الكامل (64-bit PIC)
     "call rax",
     "trampoline_halt:",
     "cli",
@@ -163,16 +164,14 @@ pub unsafe extern "C" fn ap_rust_entry() -> ! {
     // cpu_preflight() آمنة للاستدعاء المتكرر (CPUID + wrmsr idempotent).
     super::cpu::cpu_preflight();
 
-    // 1. تحميل GDT + TSS خاصان بهذا AP (لا تعارض مع BSP TSS)
+    // 1. تحميل GDT + TSS + Per-CPU GS مبكراً (ليصبح current_logical_cpu_id عبر GS صالحاً فوراً)
     super::gdt::init_ap(cpu_id, 0); // stack = 0 مؤقتاً، يُضبط في context switch
+    super::percpu::init_ap(cpu_id);
     super::idt::reload();
 
     // 2. تهيئة Local APIC (مع رسم MMIO إذا لم يُرسم بعد)
     apic::init_local_apic();
     apic::init_apic_timer();
-
-    // 3. تهيئة Per-CPU GS
-    super::percpu::init_ap(cpu_id);
 
     // 3-B. تهيئة Syscall MSRs لهذا AP (إصلاح P11)
     // بدون هذا السطر: EFER.SCE=0 و LSTAR=0 → أي syscall من Ring 3 على هذا AP يُطلق #UD!
@@ -202,21 +201,24 @@ const MAX_APS: usize = MAX_CPUS - 1;
 
 #[repr(align(16))]
 struct ApStack([u8; AP_STACK_SIZE]);
-static mut AP_STACKS: [ApStack; MAX_APS] = [
-    ApStack([0; AP_STACK_SIZE]),
-    ApStack([0; AP_STACK_SIZE]),
-    ApStack([0; AP_STACK_SIZE]),
-    ApStack([0; AP_STACK_SIZE]),
-    ApStack([0; AP_STACK_SIZE]),
-    ApStack([0; AP_STACK_SIZE]),
-    ApStack([0; AP_STACK_SIZE]),
-];
+static AP_STACKS: crate::sync::SyncCell<[ApStack; MAX_APS]> =
+    crate::sync::SyncCell::new([
+        ApStack([0; AP_STACK_SIZE]),
+        ApStack([0; AP_STACK_SIZE]),
+        ApStack([0; AP_STACK_SIZE]),
+        ApStack([0; AP_STACK_SIZE]),
+        ApStack([0; AP_STACK_SIZE]),
+        ApStack([0; AP_STACK_SIZE]),
+        ApStack([0; AP_STACK_SIZE]),
+    ]);
 
 /// تهيئة SMP — يُستدعى من kernel_main بعد PMM + GDT + IDT.
 ///
 /// # Safety
 /// يكتب على 0x8000 (يجب أن تكون معيَّنة) ويرسل SIPIs.
 pub unsafe fn init_smp(rsdp_phys: u64) {
+    // Req #9: معايرة TSC قبل INIT-SIPI-SIPI
+    time::calibrate_tsc();
     // 1. قراءة MADT
     let madt = parse_madt(rsdp_phys);
     apic::set_lapic_base(madt.lapic_base);
@@ -233,9 +235,9 @@ pub unsafe fn init_smp(rsdp_phys: u64) {
         let entry = madt.entries[i];
         if entry.apic_id == bsp_apic_id { continue; }
         if ap_count >= MAX_APS { break; }
-        AP_APIC_IDS[ap_count] = entry.apic_id;
+        AP_APIC_IDS[ap_count].store(entry.apic_id, Ordering::Release);
         // P51-fix: تعيين logical_id = ap_count + 1 (BSP=0, AP0=1, AP1=2, ...)
-        APIC_TO_LOGICAL[entry.apic_id as usize] = (ap_count + 1) as u8;
+        APIC_TO_LOGICAL[entry.apic_id as usize].store((ap_count + 1) as u8, Ordering::Release);
         ap_count += 1;
     }
     AP_COUNT.store(ap_count, Ordering::Relaxed);
@@ -299,6 +301,12 @@ pub unsafe fn init_smp(rsdp_phys: u64) {
     // كتابة CR3 الحقيقي الكامل (64-bit) في 0x9080 ليُحمَّله ap_rust_entry بعد Long Mode
     let cr3_full_ptr = 0x9080u64 as *mut u64;
     core::ptr::write_volatile(cr3_full_ptr, cr3);
+    // تمرير بتات EFER (LME | NXE إن دعمها المعالج) إلى 0x9088 قبل تفعيل CR0.PG
+    let bsp_efer = super::cpu::rdmsr(0xC000_0080);
+    let ap_efer_bits = ((bsp_efer & ((1 << 8) | (1 << 11))) as u32) | (1 << 8);
+    core::ptr::write_volatile(0x9088u64 as *mut u32, ap_efer_bits);
+    // كتابة عنوان ap_rust_entry الفعلي (يُحسب عبر RIP-relative → متوافق مع Virtual KASLR)
+    core::ptr::write_volatile(AP_ENTRY_PTR as *mut u64, ap_rust_entry as *const () as u64);
 
     // إعداد GDTR مؤقت عند 0x9020 و Descriptors عند 0x9028
     let gdtr_low = (31u64) | ((AP_GDT_BASE as u32 as u64) << 16);
@@ -312,47 +320,36 @@ pub unsafe fn init_smp(rsdp_phys: u64) {
 
     // 6. تشغيل كل AP
     for i in 0..ap_count {
-        let apic_id = AP_APIC_IDS[i];
-        let stack_top = AP_STACKS[i].0.as_ptr().add(AP_STACK_SIZE) as u64;
+        let apic_id = AP_APIC_IDS[i].load(Ordering::Acquire);
+        let stack_top = (*AP_STACKS.get())[i].0.as_ptr().add(AP_STACK_SIZE) as u64;
 
-        // P138-fix: كتابة RSP لهذا AP في جدول مفهرس بـ APIC ID بدلاً من 0x9008 المشترك.
-        // AP_STACK_TABLE[apic_id] = stack_top — كل AP يقرأ مكدسه الخاص حتى لو استيقظ متأخراً.
         let stack_entry_ptr = (AP_STACK_TABLE + (apic_id as u64) * 8) as *mut u64;
         core::ptr::write_volatile(stack_entry_ptr, stack_top);
 
-        // 0x9008 لا يزال يُكتب فيه للتوافق مع أي كود قديم (لن يُستخدم بالترامبولين المحدث)
         let sp_ptr = AP_STACK_PTR as *mut u64;
         core::ptr::write_volatile(sp_ptr, stack_top);
 
-        // إعادة تصفير flag
         let flag = AP_READY_FLAG as *mut u32;
         core::ptr::write_volatile(flag, 0);
 
-        // INIT IPI
         apic::send_init(apic_id);
-        // انتظار ~10ms (spin)
-        spin_delay(10_000_000);
+        time::mdelay(10); // Req #9: Calibrated 10ms delay (INIT IPI)
 
-        // SIPI × 2
         apic::send_sipi(apic_id, TRAMPOLINE_PHYS);
-        spin_delay(200_000);
+        time::udelay(200); // Req #9: Calibrated 200μs delay (SIPI gap)
         apic::send_sipi(apic_id, TRAMPOLINE_PHYS);
 
-        // انتظار جهوز AP (max ~1 ثانية)
-        let mut waited = 0u64;
-        let timed_out;
-        loop {
+        // انتظار جهوز AP (حد أقصى 500ms مُعاير عبر TSC)
+        let mut timed_out = true;
+        for _ in 0..5_000u32 {
             if core::ptr::read_volatile(flag) != 0 {
                 timed_out = false;
                 break;
             }
-            core::hint::spin_loop();
-            waited += 1;
-            if waited > 500_000_000 {
-                crate::serial_log!("[SMP] AP {} timeout — skipping\n", apic_id);
-                timed_out = true;
-                break;
-            }
+            time::udelay(100);
+        }
+        if timed_out {
+            crate::serial_log!("[SMP] AP {} timeout — skipping\n", apic_id);
         }
 
         if timed_out {
@@ -374,11 +371,4 @@ pub unsafe fn init_smp(rsdp_phys: u64) {
     AP_COUNT.store(actually_online, Ordering::Release);
 
     crate::serial_log!("[SMP] {} cores online\n", 1 + AP_ONLINE.load(Ordering::Relaxed));
-}
-
-#[inline(always)]
-fn spin_delay(count: u64) {
-    for _ in 0..count {
-        core::hint::spin_loop();
-    }
 }

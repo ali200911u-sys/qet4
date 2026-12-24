@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Qtoom (شركة كتوم) & Ameen (المهندس أمين). All rights reserved.
 // Qet4 Microkernel — View-Only Transparency License.
 
-#![allow(dead_code, unused_imports)]
 // abi/src/boot.rs
 //
 // عقد الإقلاع الموحد — ABI بين البوتلودر والنواة
@@ -10,7 +9,7 @@
 // ⚠️ repr(C) إلزامي على كل تركيب — النواة تقرأها بـ raw pointer
 // ⚠️ لا تُعدّل ترتيب الحقول بدون رفع ABI_VERSION
 
-use crate::layout::{MAX_MEMORY_REGIONS, PAGE_SIZE};
+use crate::layout::MAX_MEMORY_REGIONS;
 
 // ── صمام الأمان ──────────────────────────────────────────────────────────────
 
@@ -19,7 +18,7 @@ use crate::layout::{MAX_MEMORY_REGIONS, PAGE_SIZE};
 pub const BOOT_MAGIC: u64 = 0x746F_6F62_3474_6571;
 
 /// رقم إصدار الـ ABI — يُرفع عند أي تغيير غير متوافق
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 10; // [Multi-Arch]: dtb_phys (Flattened Device Tree / FDT physical address)
 
 /// أخطاء التحقق من صحة BootInfo
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +34,47 @@ pub enum BootValidateError {
     /// منطقة ذاكرة: base + length تجاوز u64::MAX
     RegionAddressOverflow,
 }
+
+// ── خريطة قطاعات الكرنل لـ W^X ───────────────────────────────────────────────
+
+/// أعلام صلاحيات قطاع ELF (من p_flags)
+pub mod seg_flags {
+    /// قابل للقراءة
+    pub const READ:  u8 = 0x01;
+    /// قابل للكتابة (لا يجوز الجمع مع EXEC في Ring 0 بعد تفعيل CR0.WP)
+    pub const WRITE: u8 = 0x02;
+    /// قابل للتنفيذ (لا يجوز الجمع مع WRITE — W^X)
+    pub const EXEC:  u8 = 0x04;
+}
+
+/// قطاع ELF واحد مُحمَّل في الذاكرة
+///
+/// يُملأ من البوتلودر من `p_paddr`, `p_memsz`, `p_flags` لكل `PT_LOAD`.
+/// تستخدمه النواة لبناء جداول صفحات بصلاحيات صحيحة (W^X) لكل قطاع.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct KernelSegment {
+    /// العنوان الفيزيائي الفعلي للقطاع في RAM (بعد KASLR إن فُعّل)
+    pub phys_base: u64,
+    /// حجم القطاع في الذاكرة (p_memsz — يشمل BSS)
+    pub mem_size:  u64,
+    /// أعلام الصلاحيات من p_flags (READ | WRITE | EXEC)
+    /// ⚠️ W^X: لا يُسمح بـ (WRITE | EXEC) معاً — البوتلودر يتحقق
+    pub flags:     u8,
+    pub _pad:      [u8; 7],
+}
+
+impl KernelSegment {
+    pub const fn empty() -> Self {
+        KernelSegment { phys_base: 0, mem_size: 0, flags: 0, _pad: [0u8; 7] }
+    }
+    pub fn is_valid(&self) -> bool { self.phys_base != 0 && self.mem_size != 0 }
+    pub fn is_exec(&self)  -> bool { self.flags & seg_flags::EXEC  != 0 }
+    pub fn is_write(&self) -> bool { self.flags & seg_flags::WRITE != 0 }
+}
+
+/// أقصى عدد من قطاعات PT_LOAD المتوقعة في الكرنل (8 كافٍ لأي kernel ELF طبيعي)
+pub const MAX_KERNEL_SEGMENTS: usize = 8;
 
 // ── أنواع الذاكرة ─────────────────────────────────────────────────────────────
 
@@ -112,7 +152,7 @@ pub enum BootloaderKind {
 /// بنية الإقلاع الموحدة — تُمرر من البوتلودر لـ kernel_main
 ///
 /// # ترتيب الحقول (ABI ثابت)
-/// ```
+/// ```text
 /// [0x00] magic          : u64
 /// [0x08] abi_version    : u32
 /// [0x0C] struct_size    : u32
@@ -123,7 +163,7 @@ pub enum BootloaderKind {
 /// [0x181C] _pad2        : u32
 /// [0x1820] fb           : FramebufferInfo
 /// [0x1838] acpi_rsdp    : u64
-/// [0x1840] bootloader_kind : u32
+/// [0x1840] bootloader_kind_raw : u32  (قيمة BootloaderKind خام — آمنة من UB)
 /// [0x1844] _pad3        : u32
 /// ```
 #[repr(C)]
@@ -140,8 +180,87 @@ pub struct BootInfo {
     pub _pad2:          u32,
     pub fb:             FramebufferInfo,
     pub acpi_rsdp:      u64,
-    pub bootloader_kind: BootloaderKind,
+    /// نوع البوتلودر — مخزون كـ u32 خام لتفادي UB عند قيم firmware مجهولة.
+    /// استخدم bootloader_kind() / set_bootloader_kind() للوصول الآمن.
+    pub bootloader_kind_raw: u32,
     pub _pad3:          u32,
+    // ── Req #31: Initramfs & Cmdline Support ──────────────────────────
+    /// العنوان الفيزيائي لـ initramfs (0 = غير موجود)
+    pub initrd_start:   u64,
+    /// حجم initramfs بالبايت (0 = غير موجود)
+    pub initrd_size:    u64,
+    /// مؤشر سلسلة أوامر الإقلاع (cmdline)
+    pub cmdline_addr:   u64,
+    /// طول سلسلة أوامر الإقلاع بالبايت
+    pub cmdline_len:    u32,
+    pub _pad4:          u32,
+    // ── Req #51: Relocatable Kernel Physical Base ───────────────────────────
+    /// العنوان الفيزيائي الفعلي لأول segment من الكرنل
+    /// (يختلف عن عنوان ELF عند استخدام AllocateAnyPages fallback)
+    pub kernel_phys_base: u64,
+    // ── Req #54: CPUID Pre-Flight ───────────────────────────────────────────
+    /// أقصى عنوان فيزيائي مدعوم (من CPUID.80000008H:EAX[7:0])
+    pub max_phy_addr:   u8,
+    pub _pad5:          [u8; 7],
+    // ── Req #55: Persistent Boot Diagnostic Log ─────────────────────────────
+    /// العنوان الفيزيائي لبافر سجل الإقلاع المبكر (Early Boot Log)
+    pub early_log_addr: u64,
+    /// طول السجل بالبايت
+    pub early_log_len:  u32,
+    pub _pad6:          u32,
+    // ── Req #66: MP Services CPU Count ──────────────────────────────────────
+    /// عدد الأنوية المُكتشَف عبر EFI_MP_SERVICES_PROTOCOL (0 = غير محدد)
+    pub uefi_cpu_count: u32,
+    pub _pad7:          u32,
+    // ── Req #70: TPM Measured Boot ──────────────────────────────────────────
+    /// علم وجود TPM 2.0 (1 = موجود ومفعّل، قاس النواة في PCR[4])
+    pub tpm_present:    u8,
+    pub _pad8:          [u8; 7],
+    // ── Req #79: SMBIOS Hardware Identity ──────────────────────────────────
+    /// معرّف النظام الفريد (UUID 128-bit من SMBIOS Type 1) — صفر يعني غير محدد
+    pub smbios_uuid:    [u8; 16],
+    /// اسم الشركة المصنعة (SMBIOS Type 1 Manufacturer) — ASCII نهايته '\0'
+    pub smbios_vendor:  [u8; 48],
+    /// اسم المنتج / طراز الجهاز (SMBIOS Type 1 Product Name) — ASCII نهايته '\0'
+    pub smbios_product: [u8; 48],
+    // ── Req #80: KASLR Slide ────────────────────────────────────────────────
+    /// إزاحة KASLR بالبايت (محاذاة 2MB) — صفر = لا KASLR (تعطّل أو غير مدعوم)
+    pub kaslr_slide:    u64,
+    // ── Req #83: RAMDisk / Virtual ISO ──────────────────────────────────────
+    /// العنوان الفيزيائي لبداية صورة القرص الافتراضي في الذاكرة (0 = غير موجود)
+    pub ramdisk_addr:   u64,
+    /// حجم صورة القرص الافتراضي بالبايت (0 = غير موجود)
+    pub ramdisk_size:   u64,
+    /// نوع صورة القرص: 0=None, 1=Raw FAT, 2=ISO9660, 3=CPIO Initramfs
+    pub ramdisk_type:   u32,
+    pub _pad9:          u32,
+    // ── NQ[2]: Canonical Boot PML4 ──────────────────────────────────────────
+    /// العنوان الفيزيائي لجدول PML4 الكانوني الذي بناه البوتلودر (0 = لم يُبنَ)
+    /// تستخدمه النواة كـ bootstrap page table أو تتجاهله وتبني جداولها الخاصة
+    pub kernel_pml4:    u64,
+    // ── NQ[5]: Kernel Image Size ─────────────────────────────────────────────
+    /// الحجم الكلي لصورة الكرنل بالبايت (يُستخدم لـ TPM measurement و SHA-256)
+    pub kernel_size:    u64,
+    // ── NQ[6]: Kernel Segment Map (W^X) ─────────────────────────────────────
+    /// عدد قطاعات PT_LOAD الفعلية في kernel_segments (0 = لم تُملأ)
+    pub kernel_seg_count: u32,
+    pub _pad10:           u32,
+    /// خريطة قطاعات الكرنل — تُملأ من البوتلودر من p_paddr + p_memsz + p_flags
+    /// تستخدمها النواة في setup_page_tables لبناء جداول W^X صحيحة
+    pub kernel_segments:  [KernelSegment; MAX_KERNEL_SEGMENTS],
+    // ── [Issue-1]: Higher-Half Kernel Virtual Layout ─────────────────────────
+    /// عنوان الربط الافتراضي للنواة في النصف العلوي الكانوني
+    /// = KERNEL_VIRT_BASE + kaslr_virtual_slide (للبوتلودر: KERNEL_VIRT_BASE ثابت)
+    /// تستخدمه النواة لحساب الإزاحة بين الفيزيائي والافتراضي
+    pub kernel_virt_base:  u64,
+    /// نطاق الكرنل في الذاكرة الفيزيائية = vaddr_max - vaddr_min (p_memsz مجموع)
+    /// (يختلف عن kernel_size الذي يخزن حجم ملف ELF الخام)
+    pub kernel_phys_span:  u64,
+    /// حجم ملف ELF الخام بالبايت — لقياس هاش قبل تعديله بـ apply_rela_relocations
+    pub kernel_file_size:  u64,
+    // ── [Multi-Arch]: Flattened Device Tree (FDT / DTB) ─────────────────────
+    /// العنوان الفيزيائي لجدول DeviceTree (FDT) لمنصات ARM64/RISC-V/Embedded (0 = غير موجود)
+    pub dtb_phys:          u64,
 }
 
 impl BootInfo {
@@ -161,8 +280,40 @@ impl BootInfo {
                 bpp: 0, r_pos: 0, g_pos: 0, b_pos: 0,
             },
             acpi_rsdp:      0,
-            bootloader_kind: BootloaderKind::Uefi,
+            bootloader_kind_raw: BootloaderKind::Uefi as u32,
             _pad3:          0,
+            initrd_start:   0,
+            initrd_size:    0,
+            cmdline_addr:   0,
+            cmdline_len:    0,
+            _pad4:          0,
+            kernel_phys_base: 0,
+            max_phy_addr:   0,
+            _pad5:          [0u8; 7],
+            early_log_addr: 0,
+            early_log_len:  0,
+            _pad6:          0,
+            uefi_cpu_count: 0,
+            _pad7:          0,
+            tpm_present:    0,
+            _pad8:          [0u8; 7],
+            smbios_uuid:    [0u8; 16],
+            smbios_vendor:  [0u8; 48],
+            smbios_product: [0u8; 48],
+            kaslr_slide:    0,
+            ramdisk_addr:   0,
+            ramdisk_size:   0,
+            ramdisk_type:   0,
+            _pad9:          0,
+            kernel_pml4:    0,
+            kernel_size:    0,
+            kernel_seg_count: 0,
+            _pad10:           0,
+            kernel_segments:  [KernelSegment::empty(); MAX_KERNEL_SEGMENTS],
+            kernel_virt_base:  0,
+            kernel_phys_span:  0,
+            kernel_file_size:  0,
+            dtb_phys:          0,
         }
     }
 
@@ -209,6 +360,23 @@ impl BootInfo {
         Ok(())
     }
 
+    // ── Bootloader Kind accessor (safe raw field) ────────────────────────────
+
+    /// الوصول الآمن لنوع البوتلودر — None إذا كانت القيمة firmware مجهولة
+    pub fn bootloader_kind(&self) -> Option<BootloaderKind> {
+        match self.bootloader_kind_raw {
+            0 => Some(BootloaderKind::Unknown),
+            1 => Some(BootloaderKind::Multiboot2),
+            2 => Some(BootloaderKind::Uefi),
+            _ => None,
+        }
+    }
+
+    /// تعيين نوع البوتلودر
+    pub fn set_bootloader_kind(&mut self, k: BootloaderKind) {
+        self.bootloader_kind_raw = k as u32;
+    }
+
     /// تعيين بيانات الـ Framebuffer
     pub fn set_framebuffer(&mut self, fb: FramebufferInfo) {
         self.fb         = fb;
@@ -247,6 +415,23 @@ impl BootInfo {
             r.base.checked_add(r.length)
                 .ok_or(BootValidateError::RegionAddressOverflow)?;
         }
+        // [Issue-2 Fix]: — bootloader_kind_raw > 2 يعني UB محتمل عند القراءة
+        if self.bootloader_kind_raw > 2 {
+            return Err(BootValidateError::BadMagic);
+        }
+        // [Issue-2 Fix]: تناسق initrd — عنوان بلا حجم = تالف
+        if self.initrd_start != 0 && self.initrd_size == 0 {
+            return Err(BootValidateError::RegionAddressOverflow);
+        }
+        // [Issue-2 Fix]: تناسق cmdline — مؤشر بلا طول = تالف
+        if self.cmdline_addr != 0 && self.cmdline_len == 0 {
+            return Err(BootValidateError::RegionAddressOverflow);
+        }
+        // [Issue-1 Fix]: kernel_virt_base يجب أن يكون في النصف العلوي الكانوني
+        // إذا ضُبِط (غير صفر) يجب أن يبدأ من FFFF_8000_0000_0000 على الأقل
+        if self.kernel_virt_base != 0 && self.kernel_virt_base < 0xFFFF_8000_0000_0000 {
+            return Err(BootValidateError::RegionAddressOverflow);
+        }
         Ok(())
     }
 }
@@ -260,4 +445,6 @@ const _: () = {
     // magic(8) + abi_version(4) + struct_size(4) + region_count(4) + _pad1(4) = 24
     assert!(core::mem::offset_of!(BootInfo, regions) == 24,
         "regions field must start at offset 24 in BootInfo");
+    assert!(core::mem::size_of::<BootInfo>() <= 8192,
+        "BootInfo must stay within MAX_BOOT_INFO (8192 bytes)");
 };

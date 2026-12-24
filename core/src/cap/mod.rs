@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Qtoom (شركة كتوم) & Ameen (المهندس أمين). All rights reserved.
 // Qet4 Microkernel — View-Only Transparency License.
 
-#![allow(dead_code)]
 //! # kernel/cap/mod.rs — Capability System (P10: طبقة توافق → qet4_cap)
 //!
 //! هذا الملف أصبح طبقة توافق فقط — الكود الحقيقي في qet4_cap (مُثبت بـ Kani).
@@ -37,6 +36,8 @@ pub fn lookup_cap(cspace: &CSpace, cap_type: CapType, required_rights: u8) -> bo
 }
 
 /// البحث مع تطابق target — shim يُفوّض لـ CSpace::lookup_target()
+///
+/// [NQ5] يجب استدعاؤها دائماً تحت SCHED_LOCK لمنع سباق القراءة/الكتابة على CSpace في SMP.
 pub fn lookup_cap_target(
     cspace: &CSpace,
     cap_type: CapType,

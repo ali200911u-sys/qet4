@@ -241,18 +241,28 @@ class TestSiteIntegrity(unittest.TestCase):
         self.assertTrue(os.path.isfile(bundle_dist), "dist/index.html must exist!")
         self.assertTrue(os.path.isfile(bundle_root), "website/qet4.html must exist!")
 
-        # Dedicated pages for clean routing
-        src_page = os.path.join(build.DIST_DIR, "src.html")
-        top_page = os.path.join(build.DIST_DIR, "top.html")
-        docs_page = os.path.join(build.DIST_DIR, "docs.html")
-        ms_page = os.path.join(build.DIST_DIR, "milestones.html")
+        # Clean SPA production files
+        fallback_404 = os.path.join(build.BASE_DIR, "404.html")
+        redirects_file = os.path.join(build.BASE_DIR, "_redirects")
+        vercel_file = os.path.join(build.DIST_DIR, "vercel.json")
         sitemap_file = os.path.join(build.DIST_DIR, "sitemap.xml")
+        robots_file = os.path.join(build.DIST_DIR, "robots.txt")
+        raw_license_file = os.path.join(build.DIST_DIR, "license")
+        headers_file = os.path.join(build.DIST_DIR, "_headers")
 
-        self.assertTrue(os.path.isfile(src_page), "dist/src.html must exist!")
-        self.assertTrue(os.path.isfile(top_page), "dist/top.html must exist!")
-        self.assertTrue(os.path.isfile(docs_page), "dist/docs.html must exist!")
-        self.assertTrue(os.path.isfile(ms_page), "dist/milestones.html must exist!")
+        self.assertTrue(os.path.isfile(fallback_404), "website/404.html must exist!")
+        self.assertTrue(os.path.isfile(redirects_file), "website/_redirects must exist!")
+        self.assertTrue(os.path.isfile(vercel_file), "dist/vercel.json must exist!")
         self.assertTrue(os.path.isfile(sitemap_file), "dist/sitemap.xml must exist!")
+        self.assertTrue(os.path.isfile(robots_file), "dist/robots.txt must exist!")
+        self.assertTrue(os.path.isfile(raw_license_file), "dist/license must exist!")
+        self.assertTrue(os.path.isfile(headers_file), "dist/_headers must exist!")
+
+        # Ensure no redundant 2.5MB duplicate clones exist in dist
+        banned_duplicates = ["src.html", "top.html", "docs.html", "milestones.html", "articles.html", "compare.html"]
+        for b_file in banned_duplicates:
+            p = os.path.join(build.DIST_DIR, b_file)
+            self.assertFalse(os.path.exists(p), f"Redundant clone {b_file} should not exist in dist!")
 
         size_kb = os.path.getsize(bundle_dist) / 1024
         self.assertGreater(size_kb, 500, f"index.html size ({size_kb:.2f} KB) is suspiciously small!")
@@ -302,22 +312,58 @@ class TestSiteIntegrity(unittest.TestCase):
         self.assertIn('id="licenseModalGate"', content)
         self.assertIn('id="chkLicenseConsent"', content)
         self.assertIn('id="btnLicenseAgree"', content)
+        self.assertIn('id="btnLicenseClose"', content)
+        self.assertIn('href="/license"', content)
+        self.assertIn('data-route="src"', content)
+        self.assertIn('data-route="top"', content)
         self.assertIn('الأمر رقم 80 لسنة 2004', content)
         self.assertIn('function router()', content)
+        self.assertIn('function navigateTo(', content)
+        self.assertIn('qet4_spa_redirect', content)
         self.assertIn('initVSCodeIDE()', content)
         self.assertIn('initTopTabs()', content)
 
-        # Verify src.html
-        with open(src_page, "r", encoding="utf-8") as f:
-            src_content = f.read()
-        self.assertIn('window.defaultView = "src"', src_content)
-        self.assertIn('vsc-ide-container', src_content)
+        # Verify JS syntax in all script tags
+        import subprocess
+        scripts = re.findall(r'<script\b[^>]*>(.*?)</script>', content, flags=re.DOTALL | re.IGNORECASE)
+        for s_idx, s_code in enumerate(scripts):
+            if not s_code.strip():
+                continue
+            res = subprocess.run(
+                ["node", "--check"],
+                input=s_code,
+                text=True,
+                capture_output=True
+            )
+            self.assertEqual(res.returncode, 0, f"Script {s_idx + 1} has syntax error: {res.stderr}")
 
-        # Verify top.html
-        with open(top_page, "r", encoding="utf-8") as f:
-            top_content = f.read()
-        self.assertIn('window.defaultView = "top"', top_content)
-        self.assertIn('top-page-container', top_content)
+        # Verify 404.html content
+        with open(fallback_404, "r", encoding="utf-8") as f:
+            f404_content = f.read()
+        self.assertIn('window.location.replace', f404_content)
+        self.assertIn('qet4_spa_redirect', f404_content)
+
+        # Verify _redirects content
+        with open(redirects_file, "r", encoding="utf-8") as f:
+            red_content = f.read()
+        self.assertIn('/* /index.html 200', red_content)
+
+        # Verify sitemap.xml includes /license
+        sitemap_path = os.path.join(build.DIST_DIR, "sitemap.xml")
+        with open(sitemap_path, "r", encoding="utf-8") as f:
+            sitemap_content = f.read()
+        self.assertIn('https://qet4.com/license', sitemap_content)
+
+        # Verify raw license content and _headers
+        with open(raw_license_file, "r", encoding="utf-8") as f:
+            lic_content = f.read()
+        self.assertIn('ترخيص المصدر المتاح الخاص بنواة كيت4', lic_content)
+        self.assertIn('(80) لسنة 2004', lic_content)
+
+        with open(headers_file, "r", encoding="utf-8") as f:
+            h_content = f.read()
+        self.assertIn('/license', h_content)
+        self.assertIn('Content-Type: text/plain; charset=utf-8', h_content)
 
 
 if __name__ == "__main__":

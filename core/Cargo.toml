@@ -10,8 +10,8 @@ path = "src/lib.rs"
 crate-type = ["staticlib"]
 
 [features]
-# تفعّل: COM1 mirror + SWITCH_COUNT + syscalls 98/99 (اختبار فقط، لا يُدرج في الإنتاج)
-abi-test-input = []
+# تفعّل: COM1 mirror + SWITCH_COUNT + syscalls 97/98/99 (اختبار فقط، لا يُدرج في الإنتاج)
+abi-test-input = ["qet4_abi/abi-selftest"]
 
 # ── الحزم النقية الـ 14 (المنجزة والمثبتة رياضياً) ──────────────────────
 [dependencies]
@@ -29,15 +29,9 @@ qet4_sync    = { path = "../sync" }
 qet4_arch    = { path = "../arch" }
 qet4_console = { path = "../console" }
 
-# ── مكتبات عتاد لـ x86_64 (مطلوبة من arch/ و idt/) ─────────────────────
-lazy_static = { path = "../libs/lazy_static", version = "1.5.0", features = ["spin_no_std"] }
-spin        = { path = "../libs/spin",        version = "0.9" }
-
-[target.'cfg(target_arch = "x86_64")'.dependencies]
-x86_64 = { path = "../libs/x86_64", version = "0.15.5" }
-
 [profile.dev]
 panic = "abort"
+opt-level = 2
 
 [profile.release]
 panic = "abort"

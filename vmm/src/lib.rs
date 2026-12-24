@@ -59,8 +59,6 @@ mod tests {
                 .collect();
             BumpAlloc { pool, next: 0 }
         }
-        #[allow(dead_code)]
-        fn free_count(&self) -> usize { self.pool.len() - self.next }
     }
 
     impl FrameAllocator for BumpAlloc {

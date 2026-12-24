@@ -25,10 +25,6 @@ pub const USER_CANONICAL_MAX:   u64 = 0x0000_7FFF_FFFF_FFFF;
 /// أدنى عنوان كانوني للنواة:  0xFFFF_8000_0000_0000
 pub const KERNEL_CANONICAL_MIN: u64 = 0xFFFF_8000_0000_0000;
 
-/// قناع استخراج الـ 48 بت الفعلية
-#[allow(dead_code)]
-const VIRT_MASK: u64 = 0x0000_FFFF_FFFF_FFFF;
-
 // ── استخراج الفهارس ──────────────────────────────────────────────────
 
 /// فهرس PML4 من العنوان الافتراضي (bits 39..47)

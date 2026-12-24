@@ -5,3 +5,10 @@ version = 4
 [[package]]
 name = "bootloader-core"
 version = "0.1.0"
+dependencies = [
+ "qet4_abi",
+]
+
+[[package]]
+name = "qet4_abi"
+version = "0.1.0"

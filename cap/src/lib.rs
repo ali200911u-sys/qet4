@@ -11,6 +11,7 @@
 #![no_std]
 
 pub mod cspace;
+pub mod cdt;    // Req #23: CDT Recursive Revocation
 pub mod error;
 pub mod types;
 
@@ -175,6 +176,13 @@ mod tests {
         // اشتقاق مع إضافة GRANT — يجب أن يُرفض
         let escalation = cs.derive(CapType::ShmHandle, 42, CAP_RW | CAP_GRANT);
         assert_eq!(escalation, Err(CapError::EscalationAttempt));
+
+        // اشتقاق مع وسم (derive_mint): لا يمكن تجاوز وسم مضبوط مسبقاً
+        let master = Capability::new(CapType::EndpointObj, 7, CAP_ALL);
+        let badged = master.derive_mint(CAP_WRITE, 42).unwrap();
+        assert_eq!(badged.badge, 42);
+        let re_badged = badged.derive_mint(CAP_WRITE, 99).unwrap();
+        assert_eq!(re_badged.badge, 42);
     }
 
     // ─── [12] عدّ الخانات المستخدمة والشاغرة ────────────────────────
@@ -183,16 +191,17 @@ mod tests {
     fn test_slot_counting() {
         let mut cs = CSpace::empty();
         assert_eq!(cs.used_count(), 0);
-        assert_eq!(cs.free_count(), 64);
+        assert_eq!(cs.free_count(), CSPACE_SIZE);
 
-        cs.grant(spawn_cap()).unwrap();
+        let idx0 = cs.grant(spawn_cap()).unwrap();
+        assert_eq!(cs.get(idx0).unwrap().cap_type, CapType::Spawn);
         cs.grant(irq1_cap()).unwrap();
         assert_eq!(cs.used_count(), 2);
-        assert_eq!(cs.free_count(), 62);
+        assert_eq!(cs.free_count(), CSPACE_SIZE - 2);
 
         cs.revoke(CapType::Spawn, 0).unwrap();
         assert_eq!(cs.used_count(), 1);
-        assert_eq!(cs.free_count(), 63);
+        assert_eq!(cs.free_count(), CSPACE_SIZE - 1);
     }
 
     // ─── [13] استقلالية جدولين مختلفين ──────────────────────────────

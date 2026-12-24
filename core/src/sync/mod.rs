@@ -18,3 +18,35 @@
 pub use qet4_sync::SpinlockIrq;
 pub use qet4_sync::SpinlockIrqGuard;
 pub use qet4_sync::{IrqFlags, irq_save, irq_restore};
+
+/// خلية متزامنة للبيانات منخفضة المستوى (تُلغي الحاجة إلى `static mut`)
+#[repr(transparent)]
+pub struct SyncCell<T>(core::cell::UnsafeCell<T>);
+
+unsafe impl<T> Sync for SyncCell<T> {}
+
+impl<T> SyncCell<T> {
+    pub const fn new(val: T) -> Self {
+        Self(core::cell::UnsafeCell::new(val))
+    }
+
+    #[inline(always)]
+    pub const fn get(&self) -> *mut T {
+        self.0.get()
+    }
+
+    /// # Safety
+    /// يجب أن يضمن المستدعي عدم وجود مراجع متعارضة متزامنة
+    #[inline(always)]
+    pub unsafe fn get_mut(&self) -> &mut T {
+        &mut *self.0.get()
+    }
+
+    /// # Safety
+    /// يجب أن يضمن المستدعي عدم التعديل المتزامن أثناء القراءة
+    #[inline(always)]
+    pub unsafe fn as_ref(&self) -> &T {
+        &*self.0.get()
+    }
+}
+

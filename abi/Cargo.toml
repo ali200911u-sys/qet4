@@ -11,6 +11,10 @@ path = "src/lib.rs"
 # صفر dependencies خارجية — مكتبة مجردة تماماً
 [dependencies]
 
+[features]
+# تفعيل أرقام الاختبار الذاتي للـ ABI (SYS_FREE_FRAMES=97, SYS_ARG_ECHO=98, SYS_GET_SWITCH_COUNT=99)
+abi-selftest = []
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
 

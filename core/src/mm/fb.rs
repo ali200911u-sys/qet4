@@ -2,20 +2,17 @@
 // Copyright (c) 2026 Qtoom (شركة كتوم) & Ameen (المهندس أمين). All rights reserved.
 // Qet4 Microkernel — View-Only Transparency License.
 
-#![allow(dead_code, unused_imports, unused_variables, unused_mut, unused_unsafe)]
 // kernel/mm/fb.rs
 //
 // كود الـ Framebuffer المنفصل عن منطق الـ PMM
 // مستخرج من mm/mod.rs لتقليص مسؤوليات ذلك الملف
 
-use crate::serial_log;
 use crate::hal::boot::FramebufferBootInfo;
 
 /// معلومات الـ Framebuffer الجاهزة للاستخدام بعد التهيئة
 #[derive(Clone, Copy)]
 pub struct FramebufferInfo {
     pub phys_addr:  u64,
-    pub virt_addr:  u64,
     pub pitch:      u32,
     pub width:      u32,
     pub height:     u32,
@@ -26,19 +23,14 @@ pub struct FramebufferInfo {
     pub bytes_pp:   u8,
 }
 
-impl FramebufferInfo {
-    pub fn bytes_pp(&self) -> u8    { self.bytes_pp }
-    pub fn r_byte(&self)   -> usize { (self.r_pos / 8) as usize }
-    pub fn g_byte(&self)   -> usize { (self.g_pos / 8) as usize }
-    pub fn b_byte(&self)   -> usize { (self.b_pos / 8) as usize }
-}
+use qet4_sync::SpinlockIrq;
 
 /// الـ FB info الجاهزة (مملوءة بعد apply_framebuffer_map)
-static mut FB_INFO: Option<FramebufferInfo> = None;
+static FB_INFO: SpinlockIrq<Option<FramebufferInfo>> = SpinlockIrq::new(None);
 
 /// ربط الـ Framebuffer الفيزيائي بعنوان افتراضي ثابت في فضاء الكرنل
 pub unsafe fn apply_framebuffer_map(fb: &FramebufferBootInfo) {
-    use crate::mm::vmm::{map_page_in, current_root, PTE_WRITABLE, FB_VIRT_BASE, PTE_PCD, PTE_WC};
+    use crate::mm::vmm::{map_page_in, current_root, PTE_WRITABLE, FB_VIRT_BASE, PTE_WC};
 
     if fb.bpp < 15 {
         serial_log!("[mm] FB map skipped: bpp={} (need RGB)\n", fb.bpp);
@@ -81,9 +73,8 @@ pub unsafe fn apply_framebuffer_map(fb: &FramebufferBootInfo) {
         phys, virt_addr, mapped, bpp, width, height
     );
 
-    FB_INFO = Some(FramebufferInfo {
+    *FB_INFO.lock() = Some(FramebufferInfo {
         phys_addr: phys,
-        virt_addr,
         pitch,
         width,
         height,
@@ -97,5 +88,5 @@ pub unsafe fn apply_framebuffer_map(fb: &FramebufferBootInfo) {
 
 /// الحصول على معلومات الـ Framebuffer (None إذا لم يُهيَّأ بعد)
 pub fn get_framebuffer() -> Option<FramebufferInfo> {
-    unsafe { FB_INFO }
+    *FB_INFO.lock()
 }

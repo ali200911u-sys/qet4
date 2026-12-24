@@ -22,6 +22,49 @@ const EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID: EfiGuid = EfiGuid {
     data4: [0x96, 0xFB, 0x7A, 0xDE, 0xD0, 0x80, 0x51, 0x6A],
 };
 
+// ── Req #52: قراءة الدقة الأصلية من EDID ─────────────────────────────────
+
+/// قراءة الدقة الأصلية للشاشة من بيانات EDID (Preferred Detailed Timing)
+///
+/// EDID Spec §3.10: أول Detailed Timing Descriptor يبدأ عند offset 54 (0x36).
+/// الدقة (H×V) مُشفَّرة في 10 bytes.
+///
+/// # Safety
+/// يتطلب `edid_ptr` صالحاً وحجم ≥ 128 bytes
+pub unsafe fn parse_edid_native_resolution(edid_ptr: *const u8, size: u32) -> Option<(u32, u32)> {
+    if edid_ptr.is_null() || size < 128 { return None; }
+    let edid = core::slice::from_raw_parts(edid_ptr, 128.min(size as usize));
+
+    // فحص EDID Magic Header: {0x00,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x00}
+    let magic = [0x00u8, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00];
+    if edid[0..8] != magic { return None; }
+
+    // أول Detailed Timing Descriptor عند offset 54
+    // H Active: bits [7:0] = byte 56, bits [11:8] = byte 58[7:4]
+    // V Active: bits [7:0] = byte 59, bits [11:8] = byte 61[7:4]
+    let h_active = (edid[56] as u32) | (((edid[58] as u32 >> 4) & 0xF) << 8);
+    let v_active = (edid[59] as u32) | (((edid[61] as u32 >> 4) & 0xF) << 8);
+
+    if h_active == 0 || v_active == 0 { return None; }
+    Some((h_active, v_active))
+}
+
+/// استعلام EDID عبر EFI_EDID_ACTIVE_PROTOCOL لاكتشاف الدقة الأصلية
+///
+/// # Safety
+/// يصل لـ UEFI Boot Services — يجب الاستدعاء قبل ExitBootServices
+unsafe fn query_edid_resolution(boot_sv: *mut EfiBootServices) -> Option<(u32, u32)> {
+    let mut edid_ptr: *mut EfiEdidProtocol = core::ptr::null_mut();
+    let s = ((*boot_sv).locate_protocol)(
+        &EFI_EDID_ACTIVE_PROTOCOL_GUID,
+        core::ptr::null_mut(),
+        &mut edid_ptr as *mut _ as *mut *mut core::ffi::c_void,
+    );
+    if s != 0 || edid_ptr.is_null() { return None; }
+    let edid = &*edid_ptr;
+    parse_edid_native_resolution(edid.edid, edid.size_of_edid)
+}
+
 // ── Pixel Format enum ─────────────────────────────────────────────────────
 // مطابق لـ UEFI spec EFI_GRAPHICS_PIXEL_FORMAT
 const PIXEL_RED_GREEN_BLUE_RESERVED: u32 = 0;  // R@0, G@8, B@16
@@ -76,7 +119,8 @@ struct EfiGraphicsOutputProtocol {
 
 /// جلب معلومات الـ Framebuffer عبر GOP
 ///
-/// يختار أفضل mode: يُفضّل 1024×768، وإلا أكبر دقة متاحة.
+/// Req #52: يستعلم عن EDID أولاً للحصول على الدقة الأصلية للشاشة.
+/// إذا لم تُوجد EDID أو لم يُطابق mode، يُفضّل 1024×768، وإلا أكبر دقة متاحة.
 /// يُرجع None إذا لم يُعثر على GOP.
 ///
 /// # Safety
@@ -105,12 +149,14 @@ pub unsafe fn locate_framebuffer(
         return None;
     }
 
+    // [Req #52] استعلام EDID للحصول على الدقة الأصلية للشاشة
+    let edid_resolution = query_edid_resolution(boot_sv);
+
     // [2] اختيار أفضل mode
-    // نُفضّل 1024×768 لثباتها مع QEMU OVMF
-    // إذا لم تُوجد نختار أكبر دقة
-    let mut chosen_mode: u32       = mode_info.mode; // الـ mode الحالي افتراضاً
-    let mut best_area:   u64       = 0;
-    let mut found_preferred:bool   = false;
+    // الأولوية: (1) EDID native resolution → (2) 1024×768 → (3) أكبر مساحة
+    let mut chosen_mode: u32    = mode_info.mode; // الـ mode الحالي افتراضاً
+    let mut best_area:   u64    = 0;
+    let mut found_preferred: bool = false;
 
     for m in 0..max_modes {
         let mut info_size: u64 = 0;
@@ -124,8 +170,16 @@ pub unsafe fn locate_framebuffer(
         let h = info.vertical_resolution   as u64;
         let area = w * h;
 
-        // الأفضلية: 1024×768 أولاً
-        if w == 1024 && h == 768 && !found_preferred {
+        // [Req #52] الأفضلية الأولى: EDID native resolution
+        if let Some((ew, eh)) = edid_resolution {
+            if w == ew as u64 && h == eh as u64 && !found_preferred {
+                chosen_mode    = m;
+                found_preferred = true;
+            }
+        }
+
+        // الأفضلية الثانية: 1024×768 (ثابت مع QEMU OVMF)
+        if !found_preferred && w == 1024 && h == 768 {
             chosen_mode    = m;
             found_preferred = true;
         }
